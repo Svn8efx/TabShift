@@ -132,6 +132,23 @@ $('options').addEventListener('click', (event) => {
   chrome.runtime.openOptionsPage();
 });
 
+// Themes: click the logo to go to the next one. background.js picks one at random at browser start-up.
+const THEMES = ['gold', 'pink', 'neon'];
+let theme = 'gold';
+
+async function loadTheme() {
+  ({ theme } = await chrome.storage.local.get({ theme: 'gold' }));
+  if (!THEMES.includes(theme)) theme = 'gold';
+  document.documentElement.dataset.theme = theme;
+}
+
+$('theme').addEventListener('click', () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  document.documentElement.dataset.theme = theme;
+  chrome.storage.local.set({ theme });
+});
+
 // Keep the popup honest if settings change while it is open
-chrome.storage.onChanged.addListener(render);
+chrome.storage.onChanged.addListener((changes) => (changes.theme ? loadTheme() : render()));
+loadTheme();
 render();
