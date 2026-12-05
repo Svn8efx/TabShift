@@ -44,7 +44,7 @@ Take back control of everyday browser interactions.
 - Restore copy, cut and paste interactions.
 - Handle common website scripts that block mouse and keyboard events.
 - Work around certain CSS restrictions that prevent selection.
-- **Force Paste** — right-click inside a text box and paste, even where the site blocks it.
+- **Force Paste** — right-click a text box (or the page) and choose Force Paste to paste into the box, even where the site blocks it.
 
 ### Window Controls
 
@@ -66,6 +66,7 @@ Not every website needs the same settings.
 - Manage which websites TabShift applies to.
 - Configure site-specific Window Controls policies.
 - Use a one-time unblock action when you need it.
+- Three popup themes, Gold, Pink and Neon: click the logo to switch. Each time the browser starts, one is picked at random.
 
 ---
 
@@ -75,7 +76,6 @@ Not every website needs the same settings.
   <img src="docs/screenshots/popup-states.png" width="85%" alt="TabShift popup showing different control states">
   <p><i>Different states. Different levels of control.</i></p>
 </div>
-
 
 ---
 
@@ -243,7 +243,7 @@ The project includes static checks and automated Chromium testing.
 | Test | Result |
 |---|---:|
 | Static checks | 33 passed |
-| Chromium test cases | 118 passed |
+| Chromium test cases | 122 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 

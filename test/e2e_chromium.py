@@ -239,7 +239,7 @@ async def main():
             check('popup title and header say TabShift', info['title'] == 'TabShift' and info['h1'] == 'TabShift', info)
             check('popup shows the tagline "Your browser. Your controls."', info['tagline'] == 'Your browser. Your controls.', info['tagline'])
             check('popup logo image loads', info['logoLoaded'])
-            check('popup background is #111111 and text is white', info['bg'] == 'rgb(17, 17, 17)' and info['color'] == 'rgb(255, 255, 255)', (info['bg'], info['color']))
+            check('popup background is #111111 and text is white (default gold theme)', info['bg'] == 'rgb(17, 17, 17)' and info['color'] == 'rgb(255, 255, 255)', (info['bg'], info['color']))
             check('popup switches are "Mouse Controls" and "Window Controls"', info['labels'] == ['Mouse Controls', 'Window Controls'], info['labels'])
             check('no "UnlockTab" anywhere in the popup text', 'unlocktab' not in info['text'].lower())
             await popup.close(); await pg.close()
@@ -443,6 +443,34 @@ async def main():
             check('...and it is gone after a reload (nothing was saved)', badge == '' and not await right_click_unlocked(pg, '#m1', 'm1'), badge)
             await popup.close(); await pg.close()
 
+            # themes: clicking the logo goes gold -> pink -> neon -> gold, and the choice is saved
+            await sw.evaluate("chrome.storage.local.remove('theme')")
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html'); await asyncio.sleep(0.4)
+            seen = [(await popup.evaluate('document.documentElement.dataset.theme'),
+                     await popup.evaluate('getComputedStyle(document.body).backgroundColor'))]
+            for _ in range(3):
+                await popup.click('#theme'); await asyncio.sleep(0.2)
+                seen.append((await popup.evaluate('document.documentElement.dataset.theme'),
+                             await popup.evaluate('getComputedStyle(document.body).backgroundColor')))
+            check('clicking the logo switches gold -> pink -> neon -> gold (gold is the default)',
+                  [x for x, _ in seen] == ['gold', 'pink', 'neon', 'gold'] and len({bg for _, bg in seen}) == 3, seen)
+            await popup.click('#theme'); await asyncio.sleep(0.2)
+            await popup.close()
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html'); await asyncio.sleep(0.4)
+            saved = await sw.evaluate('chrome.storage.local.get("theme")')
+            check('the chosen theme is remembered when the popup opens again',
+                  saved.get('theme') == 'pink' and await popup.evaluate('document.documentElement.dataset.theme') == 'pink', saved)
+            await popup.close()
+            # The browser-start handler. This test browser does not fire runtime.onStartup when it is
+            # relaunched, so the handler is called directly; the real event needs a manual check.
+            picks = await sw.evaluate('''async () => { const seen = [];
+                for (let i = 0; i < 30; i++) { await pickRandomTheme(); seen.push((await chrome.storage.local.get('theme')).theme); }
+                return seen; }''')
+            check('browser start-up picks gold, pink or neon at random', set(picks) == {'gold', 'pink', 'neon'}, picks)
+            await sw.evaluate("chrome.storage.local.remove('theme')")
+
         if want(6):
             # ---------------------------------------------------------------- 6. options page
             print('\n[6] Options page')
@@ -501,7 +529,8 @@ async def main():
                 chrome.contextMenus.create = (props, cb) => { made.push(props); return create(props, cb); };
                 await buildMenus(); chrome.contextMenus.create = create; return made; }""")
             force = next((m for m in created if m['id'] == 'force-paste'), None)
-            check('menu has "Force Paste", shown only inside text boxes', bool(force) and force['title'] == 'Force Paste' and force['contexts'] == ['editable'], force)
+            check('menu has "Force Paste" in the page right-click menu and inside text boxes', bool(force) and force['title'] == 'Force Paste' and force['contexts'] == ['editable', 'page'], force)
+            check('no "Unblock" item in any right-click menu (it is in the popup only)', not any('nblock' in m.get('title', '') for m in created), [m.get('title') for m in created])
             check('menu no longer has "Simulate a click"', not any('imulate' in m.get('title', '') or 'simulate' in m['id'] for m in created), [m['id'] for m in created])
 
         if want(8):

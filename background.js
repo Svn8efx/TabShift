@@ -387,7 +387,7 @@ async function forcePaste(tab, frameId) {
 }
 
 // ---------------------------------------------------------------------------
-// Context menu (right-click the toolbar icon, and inside text boxes)
+// Context menu (right-click the toolbar icon, and Force Paste on the page and in text boxes)
 // ---------------------------------------------------------------------------
 function buildMenus() {
   return new Promise((resolve) => {
@@ -399,8 +399,7 @@ function buildMenus() {
       add({ id: 'window-add', title: 'Always active: keep this hostname active', contexts: action });
       add({ id: 'window-remove', title: 'Always active: stop keeping this hostname active', contexts: action });
       add({ id: 'sep-1', type: 'separator', contexts: action });
-      add({ id: 'once', title: 'Unblock right-click on this page now', contexts: ['action', 'page'] });
-      add({ id: 'force-paste', title: 'Force Paste', contexts: ['editable'] });
+      add({ id: 'force-paste', title: 'Force Paste', contexts: ['editable', 'page'] });
       add({ id: 'sep-2', type: 'separator', contexts: action });
       add({ id: 'test-mouse', title: 'Test right-click', contexts: action });
       add({ id: 'test-window', title: 'Test always-active', contexts: action });
@@ -430,10 +429,6 @@ async function onMenuClick(info, tab) {
   }
   if (!tab) return undefined;
 
-  if (id === 'once') {
-    const result = await unblockOnce(tab.id);
-    return notify(result.ok ? `Right-click unblocked on ${host}` : result.message);
-  }
   if (id === 'force-paste') {
     const result = await forcePaste(tab, info.frameId);
     if (!result.ok) notify(result.message);
@@ -490,8 +485,15 @@ chrome.runtime.onInstalled.addListener(async () => {
   await sync();
   await refreshAll();
 });
+// Popup themes (see popup/popup.css). Each browser start picks one at random.
+const THEMES = ['gold', 'pink', 'neon'];
+async function pickRandomTheme() {
+  await chrome.storage.local.set({ theme: THEMES[Math.floor(Math.random() * THEMES.length)] });
+}
+
 chrome.runtime.onStartup.addListener(async () => {
   await rememberAllTabs();
   await sync();
   await refreshAll();
+  await pickRandomTheme();
 });
