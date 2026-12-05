@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TabShift options</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <header class="brand">
+        <img class="logo" src="../icons/tabshift-logo.svg" alt="" width="46" height="46" />
+        <div>
+          <h1>TabShift options</h1>
+          <p class="tagline">Your browser. Your controls.</p>
+        </div>
+      </header>
+      <p class="lead">
+        TabShift only runs on the sites listed here. Add a site from the toolbar popup, the toolbar
+        right-click menu, or type rules below (one per line). Lines starting with <code>#</code> are ignored.
+      </p>
+
+      <section>
+        <h2>Mouse Controls &ndash; sites to unblock automatically</h2>
+        <textarea id="mouseHosts" rows="6" spellcheck="false" placeholder="example.com&#10;*.news.example.org"></textarea>
+        <p class="help">
+          Right-click, copy, paste and text selection are unblocked on these sites as soon as they load.
+        </p>
+      </section>
+
+      <section>
+        <h2>Window Controls &ndash; sites to keep "active"</h2>
+        <textarea id="windowHosts" rows="6" spellcheck="false" placeholder="music.example.com"></textarea>
+        <p class="help">
+          These sites keep believing the tab is visible and focused. Tabs that are already open need a reload.
+        </p>
+
+        <h3>Policies (optional)</h3>
+        <textarea id="policies" rows="5" spellcheck="false" placeholder='{"docs.google.com": ["blur"]}'></textarea>
+        <p class="help">
+          A JSON object: a site rule as the key and a list of things to <em>let through</em> as the value.
+          Allowed values: <code>blur</code>, <code>focus</code>, <code>mouseleave</code>, <code>visibility</code>.
+          Example: <code>{"docs.google.com": ["blur"]}</code> lets Google Docs see blur events again.
+        </p>
+
+        <label class="check">
+          <input type="checkbox" id="log" />
+          <span>Log what the page asks for in the page's console (visibility checks and blocked events)</span>
+        </label>
+      </section>
+
+      <section>
+        <h2>General</h2>
+        <label class="check">
+          <input type="checkbox" id="resetOnLeave" />
+          <span>
+            Popup switches last only while I stay on the site: everything is turned off again when I move to
+            another site. (Sites in the lists above and the "always allow" menu items are kept.)
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="reloadOnChange" />
+          <span>Reload the tab automatically after switching a site on or off in the popup</span>
+        </label>
+      </section>
+
+      <div class="actions">
+        <button type="button" id="save" class="primary">Save</button>
+        <button type="button" id="reset" class="danger" title="Double-click to confirm">Factory reset</button>
+        <span id="message" role="status"></span>
+      </div>
+
+      <section class="reference">
+        <h2>Rule syntax</h2>
+        <table>
+          <tr><td><code>example.com</code></td><td>example.com and all its subdomains (e.g. www.example.com)</td></tr>
+          <tr><td><code>www.example.com</code></td><td>www.example.com and its subdomains (e.g. sub.www.example.com)</td></tr>
+          <tr><td><code>*.example.com</code></td><td>all subdomains of example.com, but not example.com itself</td></tr>
+          <tr><td><code>http://example.com</code></td><td>only the http scheme of example.com, no subdomains</td></tr>
+          <tr><td><code>*://example.com</code></td><td>http and https of example.com, no subdomains</td></tr>
+        </table>
+
+        <h2>Tips</h2>
+        <ul>
+          <li>
+            <strong>Tab throttling:</strong> Chromium slows down timers in background tabs. For a site that must
+            keep updating, start Chrome with <code>--disable-background-timer-throttling</code> and check
+            <code>chrome://flags/#throttling</code>. This affects all tabs, so use it with care.
+          </li>
+          <li>
+            <strong>Something on a site stopped working?</strong> It may need an event this extension blocks.
+            Use a policy above to let that event through for that site only.
+          </li>
+          <li>
+            <strong>Testing:</strong>
+            <a href="https://webbrowsertools.com/test-right-click/" target="_blank" rel="noreferrer">test right-click</a> and
+            <a href="https://webbrowsertools.com/test-always-active/" target="_blank" rel="noreferrer">test always-active</a>
+            (enable the site first, then reload the test page).
+          </li>
+        </ul>
+      </section>
+    </main>
+    <script src="../src/lib/match.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

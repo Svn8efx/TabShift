@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TabShift</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header class="brand">
+        <img class="logo" src="../icons/tabshift-logo.svg" alt="" width="46" height="46" />
+        <div>
+          <h1>TabShift</h1>
+          <p class="tagline">Your browser. Your controls.</p>
+        </div>
+      </header>
+
+      <p class="site"><span class="site-label">Site</span><span id="host">&nbsp;</span></p>
+
+      <div class="status" role="status">
+        <span class="dot red" id="dot"></span>
+        <span id="statusText">Loading...</span>
+      </div>
+
+      <label class="row" id="mouseRow">
+        <span class="text">
+          <strong>Mouse Controls</strong>
+          <small>Right-click, copy and text selection</small>
+          <small class="note" id="mouseNote"></small>
+        </span>
+        <input type="checkbox" id="mouse" role="switch" />
+        <span class="switch" aria-hidden="true"></span>
+      </label>
+
+      <label class="row" id="windowRow">
+        <span class="text">
+          <strong>Window Controls</strong>
+          <small>Stay "active" when you switch tabs</small>
+          <small class="note" id="windowNote"></small>
+        </span>
+        <input type="checkbox" id="window" role="switch" />
+        <span class="switch" aria-hidden="true"></span>
+      </label>
+
+      <button type="button" id="once">Unblock this page now (no reload)</button>
+
+      <footer>
+        <a href="#" id="options">Options</a>
+        <a href="https://webbrowsertools.com/test-right-click/" target="_blank" rel="noreferrer">Test right-click</a>
+        <a href="https://webbrowsertools.com/test-always-active/" target="_blank" rel="noreferrer">Test always-active</a>
+      </footer>
+      <p class="hint" id="hint"></p>
+    </main>
+    <script src="../src/lib/match.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

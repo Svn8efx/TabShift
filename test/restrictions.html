@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TabShift - restriction test page</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; max-width: 880px; margin: 24px auto; padding: 0 16px; color: #1c1c1e; }
+  h1 { margin-bottom: 4px; }
+  .lead { color: #555; margin-top: 0; }
+  .card { margin: 18px 0; }
+  .card h3 { margin: 0 0 2px; font-size: 15px; }
+  .card p { margin: 0 0 6px; color: #666; font-size: 13px; }
+  .box { position: relative; border: 2px solid orange; padding: 12px; min-height: 48px; background: #fffaf0; }
+  .box.media { width: 220px; height: 120px; padding: 0; }
+  .box img, .box canvas { display: block; width: 100%; height: 100%; }
+  .overlay { position: absolute; inset: 0; }              /* invisible layer on top */
+  .status { margin-left: 8px; font-size: 12px; font-weight: 700; color: #888; }
+  .status.blocked { color: #c62828; }
+  input[type=text] { width: 100%; padding: 6px; box-sizing: border-box; }
+  .bg { height: 90px; background-size: cover; }
+  .nosel { -webkit-user-select: none; user-select: none; }
+</style>
+</head>
+<body>
+<h1>Restriction test page</h1>
+<p class="lead">Every orange box has a restriction. With <b>TabShift &rarr; Mouse Controls ON</b> you should be able to right-click / select / copy / paste in all of them,
+and no status should turn red <span class="status blocked">BLOCKED</span>. Reload the page after changing the toggle.</p>
+
+<div class="card"><h3>1. Inline event blocking <span class="status" id="m1-s"></span></h3><p>oncontextmenu="return false" on the element. Right-click it.</p>
+  <div class="box" id="m1" oncontextmenu="block('m1'); return false">Right click here</div></div>
+
+<div class="card"><h3>2. Input with event blocking <span class="status" id="m2-s"></span></h3><p>contextmenu listener calls preventDefault() on the input.</p>
+  <div class="box"><input type="text" id="m2" value="Right click here"></div></div>
+
+<div class="card"><h3>3. Paste blocked via paste event <span class="status" id="m3-s"></span></h3><p>onpaste="return false". Copy any text, then paste into the field.</p>
+  <div class="box"><input type="text" id="m3" placeholder="Paste text here" onpaste="block('m3'); return false"></div></div>
+
+<div class="card"><h3>4. Image, event blocking <span class="status" id="m4-s"></span></h3><p>contextmenu listener on the image.</p>
+  <div class="box media"><img id="m4" data-art="#3f51b5" alt="m4"></div></div>
+
+<div class="card"><h3>5. Image, window.alert <span class="status" id="m5-s"></span></h3><p>Right mouse button shows an alert() instead of the menu.</p>
+  <div class="box media"><img id="m5" data-art="#009688" alt="m5"></div></div>
+
+<div class="card"><h3>6. Image, pointer-events <span class="status" id="m6-s"></span></h3><p>The image has pointer-events: none, so the menu has no image options.</p>
+  <div class="box media" id="m6box"><img id="m6" data-art="#e91e63" alt="m6" style="pointer-events:none"></div></div>
+
+<div class="card"><h3>7. Image, overlap + event blocking <span class="status" id="m7-s"></span></h3><p>An invisible layer sits on top of the image and blocks the menu.</p>
+  <div class="box media"><img id="m7" data-art="#ff5722" alt="m7"><div class="overlay" id="m7o" oncontextmenu="block('m7'); return false"></div></div></div>
+
+<div class="card"><h3>8. Image, overlap + pointer-events <span class="status" id="m8-s"></span></h3><p>Invisible layer on top, and the image itself has pointer-events: none.</p>
+  <div class="box media"><img id="m8" data-art="#795548" alt="m8" style="pointer-events:none"><div class="overlay" id="m8o"></div></div></div>
+
+<div class="card"><h3>9. Select text, selectstart <span class="status" id="m9-s"></span></h3><p>selectstart is cancelled. Try to drag-select the sample text.</p>
+  <div class="box" id="m9">Sample text for method nine</div></div>
+
+<div class="card"><h3>10. Select text, removeAllRanges <span class="status" id="m10-s"></span></h3><p>A script clears the selection as soon as you make one.</p>
+  <div class="box" id="m10">Sample text for method ten</div></div>
+
+<div class="card"><h3>11. Copy with Ctrl+C <span class="status" id="m11-s"></span></h3><p>oncopy and a keydown handler block copying. Select the text, press Ctrl+C.</p>
+  <div class="box" id="m11" oncopy="block('m11'); return false">Sample text for method eleven</div></div>
+
+<div class="card"><h3>12. Select text, event blocking <span class="status" id="m12-s"></span></h3><p>onmousedown="return false" stops the selection.</p>
+  <div class="box" id="m12" onmousedown="block('m12'); return false">Select this text (method twelve)</div></div>
+
+<div class="card"><h3>13. Copy with right-click menu, overlay <span class="status" id="m13-s"></span></h3><p>Press the button to select the text, then right-click it. An invisible layer blocks the menu.</p>
+  <button id="m13btn" type="button">Select the text</button>
+  <div class="box" style="margin-top:6px"><span id="m13">Select this text (method thirteen)</span><div class="overlay" id="m13o" oncontextmenu="block('m13'); return false"></div></div></div>
+
+<div class="card"><h3>14. Paste limited to two characters, input event <span class="status" id="m14-s"></span></h3><p>Pasting more than two characters is wiped by an input listener.</p>
+  <div class="box"><input type="text" id="m14" placeholder="Paste here"></div></div>
+
+<div class="card"><h3>15. Canvas, overlap + pointer-events <span class="status" id="m15-s"></span></h3><p>The canvas has pointer-events: none and a blocking layer on top.</p>
+  <div class="box media"><canvas id="m15" width="220" height="120" style="pointer-events:none"></canvas><div class="overlay" id="m15o" oncontextmenu="block('m15'); return false"></div></div></div>
+
+<div class="card"><h3>16. Element with a background image <span class="status" id="m16-s"></span></h3><p>Right-click an element that only has a CSS background image.</p>
+  <div class="box bg" id="m16" oncontextmenu="block('m16'); return false"></div></div>
+
+<script>
+  window.__results = {};
+  window.block = function (id) {
+    window.__results[id] = 'blocked';
+    var s = document.getElementById(id + '-s');
+    if (s) { s.textContent = 'BLOCKED'; s.className = 'status blocked'; }
+  };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---- artwork (inline SVG / canvas so the page needs no network) ----
+  function art(color) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="120"><rect width="220" height="120" fill="' + color + '"/>' +
+              '<circle cx="110" cy="60" r="34" fill="rgba(255,255,255,.35)"/></svg>';
+    return 'data:image/svg+xml,' + encodeURIComponent(svg);
+  }
+  document.querySelectorAll('img[data-art]').forEach(function (img) { img.src = art(img.dataset.art); });
+  var ctx = $('m15').getContext('2d'), g = ctx.createLinearGradient(0, 0, 220, 120);
+  g.addColorStop(0, '#673ab7'); g.addColorStop(1, '#00bcd4'); ctx.fillStyle = g; ctx.fillRect(0, 0, 220, 120);
+  $('m16').style.backgroundImage = 'url("' + art('#4caf50') + '")';
+
+  // ---- method 2, 4: contextmenu listeners ----
+  $('m2').addEventListener('contextmenu', function (e) { e.preventDefault(); block('m2'); });
+  $('m4').addEventListener('contextmenu', function (e) { e.preventDefault(); block('m4'); });
+
+  // ---- method 5: alert on right mouse button ----
+  $('m5').addEventListener('mousedown', function (e) { if (e.button === 2) { block('m5'); alert('Right click is disabled'); } });
+
+  // ---- method 9: selectstart ----
+  $('m9').addEventListener('selectstart', function (e) { e.preventDefault(); block('m9'); });
+
+  // ---- method 10: clear the selection with removeAllRanges ----
+  document.addEventListener('selectionchange', function () {
+    var sel = getSelection();
+    if (!sel.isCollapsed && $('m10').contains(sel.anchorNode)) { sel.removeAllRanges(); block('m10'); }
+  });
+
+  // ---- method 11: Ctrl+C blocked from keydown ----
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); block('m11'); }
+  });
+
+  // ---- method 13: helper button to select the text ----
+  $('m13btn').addEventListener('click', function () { getSelection().selectAllChildren($('m13')); });
+
+  // ---- method 14: wipe pasted text longer than two characters ----
+  $('m14').addEventListener('input', function (e) {
+    if (e.inputType === 'insertFromPaste' || (e.data && e.data.length > 2)) { e.target.value = ''; block('m14'); }
+  });
+</script>
+</body>
+</html>

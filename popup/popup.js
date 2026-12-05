@@ -1,0 +1,137 @@
+const M = globalThis.UnlockMatch;
+const DEFAULTS = { mouseHosts: [], windowHosts: [], policies: {}, log: false, reloadOnChange: true, resetOnLeave: true };
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  host: $('host'),
+  dot: $('dot'),
+  statusText: $('statusText'),
+  mouse: $('mouse'),
+  window: $('window'),
+  mouseRow: $('mouseRow'),
+  windowRow: $('windowRow'),
+  mouseNote: $('mouseNote'),
+  windowNote: $('windowNote'),
+  once: $('once'),
+  hint: $('hint'),
+};
+
+// popup.html?tabId=123 lets tests (and curious people) point the popup at another tab
+const params = new URLSearchParams(location.search);
+
+async function currentTab() {
+  if (params.has('tabId')) return chrome.tabs.get(Number(params.get('tabId')));
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+const exactRule = (rules, host) => rules.some((rule) => M.targetsHostOnly(rule, host));
+
+// Saved settings (storage.local) + the "until you leave this site" rules and tab flags (storage.session)
+const loadSettings = async () => ({
+  ...(await chrome.storage.local.get(DEFAULTS)),
+  ...(await chrome.storage.session.get({ tempMouseHosts: [], tempWindowHosts: [], onceTabs: {} })),
+});
+
+async function render() {
+  const tab = await currentTab();
+  const settings = await loadSettings();
+  const state = M.siteState(tab && tab.url, settings, tab && settings.onceTabs[tab.id]);
+
+  els.host.textContent = state.supported ? state.host : (tab && tab.url) || 'No page';
+
+  // Not an http(s) page: nothing can run here
+  if (!state.supported) {
+    els.dot.className = 'dot red';
+    els.statusText.textContent = 'TabShift does not work on this kind of page';
+    for (const key of ['mouse', 'window']) {
+      els[key].checked = false;
+      els[key].disabled = true;
+      els[key + 'Row'].classList.add('disabled');
+      els[key + 'Note'].textContent = '';
+    }
+    els.once.disabled = true;
+    return;
+  }
+
+  const count = Number(state.mouse) + Number(state.window);
+  els.dot.className = 'dot ' + (count === 0 ? 'red' : count === 1 ? 'yellow' : 'green');
+  els.statusText.textContent =
+    count === 0
+      ? 'Both controls are OFF for this site'
+      : count === 2
+        ? 'Both controls are ON for this site'
+        : `${state.mouse ? 'Mouse' : 'Window'} Controls ON, ${state.mouse ? 'Window' : 'Mouse'} Controls OFF`;
+
+  const describeRules = (rules, temp, once) => {
+    if (rules.length) {
+      if (exactRule(rules, state.host)) return { text: 'Always on for this site.', locked: false };
+      return { text: `On because of the rule "${rules[0]}". Edit it in Options.`, locked: true };
+    }
+    if (temp.length) return { text: 'On until you leave this site.', locked: false };
+    if (once) return { text: 'On for this page only. Reload to turn it off.', locked: false };
+    return { text: '', locked: false };
+  };
+
+  const mouse = describeRules(state.mouseRules, state.mouseTemp, state.mouseOnce);
+  const win = describeRules(state.windowRules, state.windowTemp, false);
+
+  els.mouse.checked = state.mouse;
+  els.window.checked = state.window;
+  els.mouse.disabled = mouse.locked;
+  els.window.disabled = win.locked;
+  els.mouseRow.classList.toggle('disabled', mouse.locked);
+  els.windowRow.classList.toggle('disabled', win.locked);
+  els.mouseNote.textContent = mouse.text;
+  els.windowNote.textContent = win.text;
+  els.once.disabled = state.mouseOnce;
+  els.hint.textContent = settings.reloadOnChange ? '' : 'Reload the tab for changes to take effect.';
+}
+
+async function busy(message, work) {
+  for (const el of [els.mouse, els.window, els.once]) el.disabled = true;
+  els.statusText.textContent = message;
+  try {
+    return await work();
+  } finally {
+    await render();
+  }
+}
+
+async function toggle(feature) {
+  const tab = await currentTab();
+  const enabled = els[feature].checked;
+  const label = feature === 'mouse' ? 'Mouse Controls' : 'Window Controls';
+
+  await busy(`${enabled ? 'Turning on' : 'Turning off'} ${label} and reloading...`, async () => {
+    const settings = await loadSettings();
+    const state = M.siteState(tab.url, settings, settings.onceTabs[tab.id]);
+    // Switching off something that was only injected "for this page" just needs a reload
+    if (!enabled && feature === 'mouse' && state.mouseOnce && !state.mouseRules.length) {
+      await chrome.runtime.sendMessage({ cmd: 'reload-tab', tabId: tab.id });
+      return;
+    }
+    const reply = await chrome.runtime.sendMessage({ cmd: 'toggle', feature, tabId: tab.id, enabled });
+    if (reply && !reply.ok) els.hint.textContent = reply.message || 'Something went wrong.';
+  });
+}
+
+els.mouse.addEventListener('change', () => toggle('mouse'));
+els.window.addEventListener('change', () => toggle('window'));
+
+els.once.addEventListener('click', async () => {
+  const tab = await currentTab();
+  await busy('Unblocking this page...', async () => {
+    const reply = await chrome.runtime.sendMessage({ cmd: 'unblock-once', tabId: tab.id });
+    if (reply && !reply.ok) els.hint.textContent = reply.message || 'Something went wrong.';
+  });
+});
+
+$('options').addEventListener('click', (event) => {
+  event.preventDefault();
+  chrome.runtime.openOptionsPage();
+});
+
+// Keep the popup honest if settings change while it is open
+chrome.storage.onChanged.addListener(render);
+render();

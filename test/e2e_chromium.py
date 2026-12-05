@@ -1,0 +1,778 @@
+"""End-to-end test: loads TabShift in real Chromium and checks every feature.
+
+Setup:  pip install playwright && playwright install chromium
+Run:    python test/e2e_chromium.py
+"""
+import asyncio, functools, http.server, os, sys, tempfile, threading
+from playwright.async_api import async_playwright
+
+EXT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+PORT = 8765
+BASE = f'http://localhost:{PORT}/restrictions.html'
+SUB = f'http://foo.localhost:{PORT}/restrictions.html'
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+httpd = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(Quiet, directory=f'{EXT}/test'))
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+failures = []
+# Run everything:  python test/e2e_chromium.py
+# Run some parts:  python test/e2e_chromium.py 0,1      (section numbers as printed: [0] ... [13])
+WANT = set(sys.argv[1].split(',')) if len(sys.argv) > 1 else None
+
+
+def want(number):
+    return WANT is None or str(number) in WANT
+USER_DIR = tempfile.mkdtemp()          # same profile is reused to test a browser restart
+console_errors, page_errors, sw_errors = [], [], []
+
+# Installed inside the service worker: records errors and the icon path used for each tab.
+HOOKS_JS = """() => {
+  if (globalThis.__tsHooks) return;
+  globalThis.__tsHooks = true; globalThis.__errors = []; globalThis.__lastIcon = {};
+  addEventListener('error', (e) => __errors.push('error: ' + e.message));
+  addEventListener('unhandledrejection', (e) => __errors.push('unhandledrejection: ' + ((e.reason && e.reason.message) || e.reason)));
+  const consoleError = console.error.bind(console);
+  console.error = (...a) => { __errors.push('console.error: ' + a.join(' ')); consoleError(...a); };
+  const setIcon = chrome.action.setIcon.bind(chrome.action);
+  chrome.action.setIcon = (d) => { __lastIcon[d.tabId] = d.path && d.path[16]; return setIcon(d); };
+}"""
+
+
+async def launch(p):
+    return await p.chromium.launch_persistent_context(
+        USER_DIR, channel='chromium', headless=True,
+        args=[f'--disable-extensions-except={EXT}', f'--load-extension={EXT}'],
+        permissions=['clipboard-read', 'clipboard-write'],
+    )
+
+
+def watch(ctx):
+    def on_console(msg):
+        where = (msg.location or {}).get('url', '')
+        if msg.type == 'error' and 'favicon' not in where + msg.text:
+            console_errors.append(f'{msg.text} ({where})')
+    ctx.on('console', on_console)
+    ctx.on('weberror', lambda e: page_errors.append(str(e.error)))
+
+
+def skip(name, reason):
+    print(f'  SKIP  {name}  ({reason})')
+
+
+def check(name, ok, detail=''):
+    print(f"  {'PASS' if ok else 'FAIL'}  {name}{('  ' + str(detail)) if detail and not ok else ''}")
+    if not ok:
+        failures.append(name)
+
+
+METHODS = {
+    1: 'inline event blocking', 2: 'input event blocking', 3: 'paste event', 4: 'image event blocking',
+    5: 'image window.alert', 6: 'image pointer-events', 7: 'image overlap + event', 8: 'image overlap + pointer-events',
+    9: 'selectstart', 10: 'removeAllRanges', 11: 'Ctrl+C blocking', 12: 'select via event blocking',
+    13: 'copy menu via overlay', 14: 'paste >2 chars (input event)', 15: 'canvas overlap + pointer-events',
+    16: 'background image element',
+}
+
+PROBE = """() => { window.__ev = [];
+  ['blur', 'focus'].forEach(t => window.addEventListener(t, () => __ev.push(t)));
+  document.addEventListener('visibilitychange', () => __ev.push('visibilitychange'));
+  document.documentElement.addEventListener('mouseleave', () => __ev.push('mouseleave'));
+  window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus'));
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  document.documentElement.dispatchEvent(new Event('mouseleave'));
+  return __ev; }"""
+
+
+async def main():
+    async with async_playwright() as p:
+        ctx = await launch(p)
+        watch(ctx)
+        sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event('serviceworker', timeout=15000)
+        ext_id = sw.url.split('/')[2]
+        await sw.evaluate(HOOKS_JS)
+        print('extension loaded:', ext_id)
+
+        # ---------------------------------------------------------------- helpers
+        async def apply(**settings):
+            """Save settings and wait until the content scripts are (re)registered."""
+            full = {'mouseHosts': [], 'windowHosts': [], 'policies': {}, 'log': False, 'reloadOnChange': True, 'resetOnLeave': True}
+            full.update(settings)
+            await sw.evaluate(HOOKS_JS)
+            await sw.evaluate('chrome.storage.session.set({ tempMouseHosts: [], tempWindowHosts: [] })')
+            await sw.evaluate('(s) => chrome.storage.local.set(s)', full)
+            want = 2 * (len(full['mouseHosts']) + len(full['windowHosts']))
+            stable = 0
+            for _ in range(60):
+                ids = await sw.evaluate('chrome.scripting.getRegisteredContentScripts().then(r => r.filter(x => x.id.startsWith("ut-")).length)')
+                stable = stable + 1 if ids == want else 0
+                if stable >= 2:
+                    break
+                await asyncio.sleep(0.1)
+            await asyncio.sleep(0.15)
+
+        async def fresh(url=BASE):
+            page = await ctx.new_page()
+            page.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
+            await page.goto(url)
+            await asyncio.sleep(0.3)
+            return page
+
+        async def tab_id(url):
+            return await sw.evaluate('(u) => chrome.tabs.query({}).then(ts => (ts.filter(t => t.url === u).pop() || {}).id)', url)
+
+        async def lists():
+            return await sw.evaluate('''async () => ({
+                ...(await chrome.storage.local.get({ mouseHosts: [], windowHosts: [] })),
+                ...(await chrome.storage.session.get({ tempMouseHosts: [], tempWindowHosts: [] })) })''')
+
+        async def center(page, sel):
+            await page.locator(sel).scroll_into_view_if_needed()
+            b = await page.locator(sel).bounding_box()
+            return b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+
+        async def right_click_unlocked(page, sel, key):
+            await page.click(sel, button='right')
+            return await page.evaluate(f'window.__results["{key}"] === undefined')
+
+        async def hit_after_right_press(page, sel, expect_id, restored_id):
+            cdp = await ctx.new_cdp_session(page)
+            x, y = await center(page, sel)
+            await cdp.send('Input.dispatchMouseEvent', {'type': 'mouseMoved', 'x': x, 'y': y})
+            await cdp.send('Input.dispatchMouseEvent', {'type': 'mousePressed', 'x': x, 'y': y, 'button': 'right', 'buttons': 2, 'clickCount': 1})
+            hit = await page.evaluate('([x, y]) => (document.elementFromPoint(x, y) || {}).id', [x, y])
+            await cdp.send('Input.dispatchMouseEvent', {'type': 'mouseReleased', 'x': x, 'y': y, 'button': 'right', 'clickCount': 1})
+            await asyncio.sleep(0.9)
+            after = await page.evaluate('([x, y]) => (document.elementFromPoint(x, y) || {}).id', [x, y])
+            return hit == expect_id and after == restored_id
+
+        async def drag_select(page, sel):
+            await page.locator(sel).scroll_into_view_if_needed()
+            b = await page.locator(sel).bounding_box()
+            y = b['y'] + 25
+            await page.mouse.move(b['x'] + 16, y)
+            await page.mouse.down()
+            await page.mouse.move(b['x'] + b['width'] - 40, y, steps=8)
+            await page.mouse.up()
+            await asyncio.sleep(0.15)
+            return await page.evaluate('getSelection().toString().length > 0')
+
+        async def paste_into(page, sel, text):
+            await page.evaluate('t => navigator.clipboard.writeText(t)', text)
+            await page.click(sel)
+            await page.evaluate(f'document.querySelector("{sel}").value = ""')
+            await page.keyboard.press('Control+V')
+            await asyncio.sleep(0.15)
+            return await page.evaluate(f'document.querySelector("{sel}").value')
+
+        async def run_methods(url=BASE, inject=False):
+            """Returns {n: True} when method n WORKS (i.e. is not blocked)."""
+            R = {}
+
+            async def page_for():
+                pg = await fresh(url)
+                if inject:
+                    reply = await sw.evaluate('(id) => unblockOnce(id)', await tab_id(url))
+                    assert reply.get('ok'), reply
+                    await asyncio.sleep(0.3)
+                return pg
+
+            pg = await page_for(); R[1] = await right_click_unlocked(pg, '#m1', 'm1'); await pg.close()
+            pg = await page_for(); R[2] = await right_click_unlocked(pg, '#m2', 'm2'); await pg.close()
+            pg = await page_for(); R[3] = (await paste_into(pg, '#m3', 'hello world')) == 'hello world'; await pg.close()
+            pg = await page_for(); R[4] = await right_click_unlocked(pg, '#m4', 'm4'); await pg.close()
+            pg = await page_for(); R[5] = await right_click_unlocked(pg, '#m5', 'm5'); await pg.close()
+            pg = await page_for(); R[6] = await hit_after_right_press(pg, '#m6box', 'm6', 'm6box'); await pg.close()
+            pg = await page_for(); R[7] = await hit_after_right_press(pg, '.card:nth-of-type(7) .box', 'm7', 'm7o'); await pg.close()
+            pg = await page_for(); R[8] = await hit_after_right_press(pg, '.card:nth-of-type(8) .box', 'm8', 'm8o'); await pg.close()
+            pg = await page_for(); R[9] = await drag_select(pg, '#m9'); await pg.close()
+            pg = await page_for(); R[10] = await drag_select(pg, '#m10'); await pg.close()
+            pg = await page_for()
+            await pg.evaluate('navigator.clipboard.writeText("SENTINEL")')
+            await pg.evaluate('getSelection().selectAllChildren(document.getElementById("m11"))')
+            await pg.keyboard.press('Control+C'); await asyncio.sleep(0.2)
+            R[11] = (await pg.evaluate('navigator.clipboard.readText()')) == 'Sample text for method eleven'; await pg.close()
+            pg = await page_for(); R[12] = await drag_select(pg, '#m12'); await pg.close()
+            pg = await page_for()
+            await pg.click('#m13btn')
+            R[13] = await hit_after_right_press(pg, '#m13', 'm13', 'm13o') and await pg.evaluate('getSelection().toString().length > 0'); await pg.close()
+            pg = await page_for()
+            await pg.evaluate('window.__n = 0; document.addEventListener("input", () => window.__n++)')
+            v = await paste_into(pg, '#m14', 'abcdefgh')
+            R[14] = v == 'abcdefgh' and await pg.evaluate('window.__n') >= 1; await pg.close()
+            pg = await page_for(); R[15] = await hit_after_right_press(pg, '.card:nth-of-type(15) .box', 'm15', 'm15o'); await pg.close()
+            pg = await page_for(); R[16] = await right_click_unlocked(pg, '#m16', 'm16'); await pg.close()
+            return R
+
+        def report(title, results, expect_working):
+            bad = [f'{n} {METHODS[n]}' for n in METHODS if bool(results[n]) != expect_working]
+            check(title, not bad, 'wrong: ' + '; '.join(bad))
+
+        if want(0):
+            # ---------------------------------------------------------------- 0. branding
+            print('\n[0] Branding')
+            mf = await sw.evaluate('chrome.runtime.getManifest()')
+            check('manifest name is "TabShift"', mf['name'] == 'TabShift', mf['name'])
+            check('manifest description is the new one',
+                  mf['description'] == 'Customize browser interactions with independent Mouse and Window controls.', mf['description'])
+            check('manifest toolbar title is "TabShift"', mf['action']['default_title'] == 'TabShift')
+            await apply()
+            pg = await fresh()
+            check('test page is branded TabShift', 'TabShift' in await pg.title() and 'UnlockTab' not in await pg.content())
+            tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}')
+            await asyncio.sleep(0.5)
+            info = await popup.evaluate("""() => {
+                const img = document.querySelector('img.logo');
+                const body = getComputedStyle(document.body);
+                return { title: document.title, h1: document.querySelector('h1').textContent,
+                         tagline: document.querySelector('.tagline').textContent,
+                         logoLoaded: img.complete && img.naturalWidth > 0, bg: body.backgroundColor, color: body.color,
+                         labels: [...document.querySelectorAll('.row strong')].map((e) => e.textContent),
+                         text: document.body.innerText + document.title }; }""")
+            check('popup title and header say TabShift', info['title'] == 'TabShift' and info['h1'] == 'TabShift', info)
+            check('popup shows the tagline "Your browser. Your controls."', info['tagline'] == 'Your browser. Your controls.', info['tagline'])
+            check('popup logo image loads', info['logoLoaded'])
+            check('popup background is #111111 and text is white', info['bg'] == 'rgb(17, 17, 17)' and info['color'] == 'rgb(255, 255, 255)', (info['bg'], info['color']))
+            check('popup switches are "Mouse Controls" and "Window Controls"', info['labels'] == ['Mouse Controls', 'Window Controls'], info['labels'])
+            check('no "UnlockTab" anywhere in the popup text', 'unlocktab' not in info['text'].lower())
+            await popup.close(); await pg.close()
+            opt = await ctx.new_page()
+            await opt.goto(f'chrome-extension://{ext_id}/options/options.html')
+            check('options page is branded TabShift (no old name)', await opt.title() == 'TabShift options' and 'unlocktab' not in (await opt.inner_text('body')).lower())
+            await opt.close()
+
+        if want(1):
+            # ---------------------------------------------------------------- 1. nothing is injected by default
+            print('\n[1] Mouse: the 16 restriction methods')
+            await apply()
+            report('site NOT enabled -> every restriction still blocks (nothing runs by default)', await run_methods(), False)
+            regs = await sw.evaluate('chrome.scripting.getRegisteredContentScripts().then(r => r.length)')
+            check('no content scripts registered while the list is empty', regs == 0, regs)
+
+            await apply(mouseHosts=['localhost'])
+            report('site enabled by rule "localhost" -> all 16 work', await run_methods(), True)
+
+            await apply()
+            report('"Unblock this page now" (injected into the loaded page) -> all 16 work', await run_methods(inject=True), True)
+
+        if want(2):
+            # ---------------------------------------------------------------- 2. wildcard / scheme rules
+            print('\n[2] Hostname rules (from the Allow Right-Click FAQ)')
+
+            async def m1_unlocked(url):
+                pg = await fresh(url)
+                ok = await right_click_unlocked(pg, '#m1', 'm1')
+                await pg.close()
+                return ok
+
+            await apply(mouseHosts=['*.localhost'])
+            check('"*.localhost" unblocks foo.localhost', await m1_unlocked(SUB))
+            check('"*.localhost" does NOT unblock localhost itself', not await m1_unlocked(BASE))
+            await apply(mouseHosts=['localhost'])
+            check('"localhost" also covers its subdomains (foo.localhost)', await m1_unlocked(SUB))
+            await apply(mouseHosts=['http://localhost'])
+            check('"http://localhost" unblocks http://localhost', await m1_unlocked(BASE))
+            check('"http://localhost" does NOT unblock subdomains', not await m1_unlocked(SUB))
+            await apply(mouseHosts=['https://localhost'])
+            check('"https://localhost" does not match an http page', not await m1_unlocked(BASE))
+            await apply(mouseHosts=['*://localhost'])
+            check('"*://localhost" matches http', await m1_unlocked(BASE))
+
+        if want(3):
+            # ---------------------------------------------------------------- 3. Always Active
+            print('\n[3] Window: Always Active')
+            await apply()
+            pg = await fresh()
+            before = await pg.evaluate(PROBE)
+            check('site NOT enabled -> page sees blur, focus, visibilitychange and mouseleave',
+                  sorted(before) == ['blur', 'focus', 'mouseleave', 'visibilitychange'], before)
+            await pg.close()
+
+            await apply(windowHosts=['localhost'])
+            pg = await fresh()
+            seen = await pg.evaluate(PROBE)
+            check('enabled -> blur, focus, visibilitychange, mouseleave are all blocked', seen == [], seen)
+            props = await pg.evaluate('[document.hidden, document.webkitHidden, document.visibilityState, document.webkitVisibilityState, document.hasFocus()]')
+            check('enabled -> hidden=false, visibilityState=visible, hasFocus()=true', props == [False, False, 'visible', 'visible', True], props)
+            raf = await pg.evaluate("""() => new Promise(res => {
+                let n = 0; const a = requestAnimationFrame(() => { n += 1; }); const b = requestAnimationFrame(() => { n += 10; });
+                cancelAnimationFrame(b); setTimeout(() => res([n, typeof a]), 300); })""")
+            check('requestAnimationFrame: runs once, cancel works, returns a number', raf == [1, 'number'], raf)
+            await pg.close()
+
+            await apply(windowHosts=['localhost'], policies={'localhost': ['blur', 'visibility']})
+            pg = await fresh()
+            seen = await pg.evaluate(PROBE)
+            check('policy {"localhost": ["blur","visibility"]} lets blur + visibilitychange through, still blocks focus + mouseleave',
+                  sorted(seen) == ['blur', 'visibilitychange'], seen)
+            await pg.close()
+
+            await apply(windowHosts=['localhost'], log=True)
+            pg = await ctx.new_page()
+            logs = []
+            pg.on('console', lambda m: logs.append(m.text))
+            await pg.goto(BASE); await asyncio.sleep(0.3)
+            await pg.evaluate('document.hidden; window.dispatchEvent(new Event("blur"))'); await asyncio.sleep(0.2)
+            check('logging option prints what the page asked for in the console', any('[TabShift]' in t for t in logs), logs[:3])
+            await pg.close()
+
+            await apply(windowHosts=['localhost'])
+            pg = await fresh()
+            check('policy/log changes did not leak (blocked again after reset)', await pg.evaluate(PROBE) == [])
+            await pg.close()
+
+        if want(4):
+            # ---------------------------------------------------------------- 4. the four combinations
+            print('\n[4] Mouse / Window combinations: toolbar icon, popup and real behaviour must agree')
+            COMBOS = [(False, False, 'red', ''), (True, False, 'yellow', 'M'), (False, True, 'yellow', 'W'), (True, True, 'green', 'MW')]
+            BADGE = {'red': [239, 68, 68], 'yellow': [245, 158, 11], 'green': [34, 197, 94]}
+            for mouse_on, window_on, color, badge_text in COMBOS:
+                name = f"Mouse {'ON ' if mouse_on else 'OFF'} + Window {'ON ' if window_on else 'OFF'}"
+                await apply(mouseHosts=['localhost'] if mouse_on else [], windowHosts=['localhost'] if window_on else [])
+                pg = await fresh()
+                tid = await tab_id(BASE)
+                await asyncio.sleep(0.4)
+                icon = await sw.evaluate('(id) => (globalThis.__lastIcon || {})[id] || null', tid)
+                badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
+                bcolor = (await sw.evaluate('(id) => chrome.action.getBadgeBackgroundColor({ tabId: id })', tid))[:3]
+                title = await sw.evaluate('(id) => chrome.action.getTitle({ tabId: id })', tid)
+                popup = await ctx.new_page()
+                await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}')
+                await asyncio.sleep(0.5)
+                dot = await popup.get_attribute('#dot', 'class')
+                status = await popup.inner_text('#statusText')
+                await popup.close()
+                check(f'{name}: toolbar icon file is status-{color}-16.png', icon == f'icons/status-{color}-16.png', icon)
+                check(f'{name}: badge "{badge_text}" in the {color} colour', badge == badge_text and bcolor == BADGE[color], (badge, bcolor))
+                check(f'{name}: popup status dot is {color} (matches the toolbar icon)', dot == f'dot {color}', (dot, status))
+                check(f'{name}: tooltip starts with "TabShift" and lists both states',
+                      title.startswith('TabShift - localhost') and f"Mouse: {'ON' if mouse_on else 'OFF'}" in title and f"Window: {'ON' if window_on else 'OFF'}" in title, title)
+                works = await right_click_unlocked(pg, '#m1', 'm1')
+                blocked_events = await pg.evaluate(PROBE) == []
+                check(f'{name}: the page really behaves that way (Mouse works={mouse_on}, Window active={window_on})',
+                      works == mouse_on and blocked_events == window_on, (works, blocked_events))
+                await pg.close()
+            print('        last tooltip:', title.replace('\n', ' | '))
+
+            await apply()
+            other = BASE.replace('localhost', '127.0.0.1')
+            await apply(mouseHosts=['localhost'], windowHosts=['localhost'])
+            pg = await fresh(other); tid = await tab_id(other); await asyncio.sleep(0.4)
+            icon = await sw.evaluate('(id) => (globalThis.__lastIcon || {})[id] || null', tid)
+            check('a different site stays red (the setting is per site, not global)', icon == 'icons/status-red-16.png', icon)
+            await pg.close()
+
+        if want(5):
+            # ---------------------------------------------------------------- 5. popup: enable per site + reload
+            print('\n[5] Popup: enable a site, page reloads')
+            await apply()
+            pg = await fresh()
+            tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}')
+            await asyncio.sleep(0.4)
+            check('popup shows the site and "Everything is OFF"',
+                  (await popup.inner_text('#host')) == 'localhost' and 'OFF' in await popup.inner_text('#statusText'))
+
+            async def reloaded(page):
+                for _ in range(60):
+                    try:
+                        if await page.evaluate('window.__marker') is None:
+                            return True
+                    except Exception:          # "execution context destroyed" = the page is navigating right now
+                        await page.wait_for_load_state('load')
+                        return True
+                    await asyncio.sleep(0.1)
+                return False
+
+            await pg.evaluate('window.__marker = 1')
+            await popup.locator('label.row').nth(0).click()
+            check('Mouse switch -> tab reloads automatically', await reloaded(pg))
+            s = await lists()
+            check('Mouse switch turned "localhost" on until you leave the site (not added to the saved list)',
+                  s['tempMouseHosts'] == ['localhost'] and s['mouseHosts'] == [], s)
+            await asyncio.sleep(0.4)
+            check('after the reload right-click works on the page', await right_click_unlocked(pg, '#m1', 'm1'))
+
+            await pg.evaluate('window.__marker = 1')
+            await popup.locator('label.row').nth(1).click()
+            check('Window switch -> tab reloads automatically', await reloaded(pg))
+            await asyncio.sleep(0.4)
+            check('after the reload the window is "always active"', await pg.evaluate(PROBE) == [])
+            check('popup turns green with both on', 'green' in await popup.get_attribute('#dot', 'class'))
+
+            await pg.evaluate('window.__marker = 1')
+            await popup.locator('label.row').nth(0).click()
+            await reloaded(pg); await asyncio.sleep(0.4)
+            s = await lists()
+            check('Mouse switch off -> removed from the lists and blocks again',
+                  s['mouseHosts'] == [] and s['tempMouseHosts'] == [] and not await right_click_unlocked(pg, '#m1', 'm1'), s)
+            check('popup turns yellow with one on', 'yellow' in await popup.get_attribute('#dot', 'class'))
+            await popup.close(); await pg.close()
+
+            # rule that comes from a broader pattern cannot be switched off from the popup
+            await apply(mouseHosts=['localhost'])
+            pg = await fresh(SUB)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={await tab_id(SUB)}')
+            await asyncio.sleep(0.4)
+            note = await popup.inner_text('#mouseNote')
+            check('broader rule: popup explains it and locks the switch', 'rule "localhost"' in note and await popup.locator('#mouse').is_disabled(), note)
+            await popup.close(); await pg.close()
+
+            # "Unblock this page now"
+            await apply()
+            pg = await fresh()
+            tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}')
+            await asyncio.sleep(0.4)
+            await popup.click('#once'); await asyncio.sleep(0.8)
+            check('"Unblock this page now" works without a reload', await right_click_unlocked(pg, '#m1', 'm1'))
+            badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
+            check('...and shows badge M (this page only)', badge == 'M', badge)
+            await pg.reload(); await asyncio.sleep(0.5)
+            badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
+            check('...and it is gone after a reload (nothing was saved)', badge == '' and not await right_click_unlocked(pg, '#m1', 'm1'), badge)
+            await popup.close(); await pg.close()
+
+        if want(6):
+            # ---------------------------------------------------------------- 6. options page
+            print('\n[6] Options page')
+            await apply()
+            opt = await ctx.new_page()
+            await opt.goto(f'chrome-extension://{ext_id}/options/options.html')
+            check('options: "popup switches last only while I stay on the site" is on by default', await opt.is_checked('#resetOnLeave'))
+            await opt.uncheck('#resetOnLeave')
+            await opt.fill('#mouseHosts', 'Example.com\n# comment\n*.news.org\nexample.com')
+            await opt.fill('#windowHosts', 'music.example.com')
+            await opt.fill('#policies', '{"docs.google.com": ["blur"]}')
+            await opt.click('#save'); await asyncio.sleep(0.6)
+            s = await sw.evaluate('chrome.storage.local.get(null)')
+            check('save: lists cleaned (lower-case, no duplicates, comments skipped)', s['mouseHosts'] == ['example.com', '*.news.org'] and s['windowHosts'] == ['music.example.com'], s)
+            check('save: policies stored', s['policies'] == {'docs.google.com': ['blur']}, s['policies'])
+            check('save: the "stay on the site" option is stored', s['resetOnLeave'] is False, s.get('resetOnLeave'))
+            regs = await sw.evaluate('chrome.scripting.getRegisteredContentScripts().then(r => r.filter(x => x.id.startsWith("ut-")).length)')
+            check('save: content scripts re-registered for the new rules (3 rules x 2 scripts)', regs == 6, regs)
+
+            await opt.fill('#mouseHosts', 'good.com\nbad host!')
+            await opt.click('#save'); await asyncio.sleep(0.3)
+            s2 = await sw.evaluate('chrome.storage.local.get(null)')
+            check('invalid hostname -> error shown, nothing saved', 'bad host!' in await opt.inner_text('#message') and s2['mouseHosts'] == ['example.com', '*.news.org'])
+            await opt.fill('#mouseHosts', 'example.com')
+            await opt.fill('#policies', '{"example.com": ["nonsense"]}')
+            await opt.click('#save'); await asyncio.sleep(0.3)
+            check('invalid policy -> error shown', 'Policies' in await opt.inner_text('#message'))
+            await opt.click('#reset'); await asyncio.sleep(0.2)
+            s3 = await sw.evaluate('chrome.storage.local.get(null)')
+            check('factory reset needs a double-click (a single click does nothing)', s3['mouseHosts'] == ['example.com', '*.news.org'])
+            await opt.dblclick('#reset'); await asyncio.sleep(0.6)
+            s4 = await sw.evaluate('chrome.storage.local.get(null)')
+            check('double-click factory reset restores the defaults', s4['mouseHosts'] == [] and s4['windowHosts'] == [] and s4['policies'] == {} and s4['resetOnLeave'] is True, s4)
+            await opt.close()
+
+        if want(7):
+            # ---------------------------------------------------------------- 7. context menu commands
+            print('\n[7] Context-menu commands')
+            await apply()
+            pg = await fresh()
+            tid = await tab_id(BASE)
+            tab = {'id': tid, 'url': BASE}
+            await sw.evaluate('(t) => onMenuClick({ menuItemId: "mouse-add" }, t)', tab); await asyncio.sleep(0.8)
+            s = await sw.evaluate('chrome.storage.local.get(null)')
+            check('menu "Right-click: always allow on this hostname" adds the site', s['mouseHosts'] == ['localhost'], s['mouseHosts'])
+            await sw.evaluate('(t) => onMenuClick({ menuItemId: "window-add" }, t)', tab); await asyncio.sleep(0.8)
+            s = await sw.evaluate('chrome.storage.local.get(null)')
+            check('menu "Always active: keep this hostname active" adds the site', s['windowHosts'] == ['localhost'], s['windowHosts'])
+            await sw.evaluate('(t) => onMenuClick({ menuItemId: "mouse-remove" }, t)', tab)
+            await sw.evaluate('(t) => onMenuClick({ menuItemId: "window-remove" }, t)', tab); await asyncio.sleep(0.8)
+            s = await sw.evaluate('chrome.storage.local.get(null)')
+            check('the matching "stop" menu items remove them again', s['mouseHosts'] == [] and s['windowHosts'] == [], s)
+            await pg.close()
+
+            created = await sw.evaluate("""async () => { const made = []; const create = chrome.contextMenus.create.bind(chrome.contextMenus);
+                chrome.contextMenus.create = (props, cb) => { made.push(props); return create(props, cb); };
+                await buildMenus(); chrome.contextMenus.create = create; return made; }""")
+            force = next((m for m in created if m['id'] == 'force-paste'), None)
+            check('menu has "Force Paste", shown only inside text boxes', bool(force) and force['title'] == 'Force Paste' and force['contexts'] == ['editable'], force)
+            check('menu no longer has "Simulate a click"', not any('imulate' in m.get('title', '') or 'simulate' in m['id'] for m in created), [m['id'] for m in created])
+
+        if want(8):
+            # ---------------------------------------------------------------- 8. live vs reload
+            print('\n[8] What changes live, and what needs the page to reload')
+            await apply(reloadOnChange=False)
+            pg = await fresh(); tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}')
+            await asyncio.sleep(0.4)
+            await pg.evaluate('window.__marker = 1')
+            await popup.locator('label.row').nth(0).click(); await asyncio.sleep(1.2)
+            dot = await popup.get_attribute('#dot', 'class')
+            icon = await sw.evaluate('(id) => (globalThis.__lastIcon || {})[id] || null', tid)
+            check('auto-reload off: popup status and toolbar icon update immediately, tab is not reloaded',
+                  dot == 'dot yellow' and icon == 'icons/status-yellow-16.png' and await pg.evaluate('window.__marker') == 1, (dot, icon))
+            check('auto-reload off: the page keeps its old behaviour until reloaded (scripts load at page start)',
+                  not await right_click_unlocked(pg, '#m1', 'm1'))
+            await pg.reload(); await asyncio.sleep(0.5)
+            check('...after a manual reload Mouse Controls are active', await right_click_unlocked(pg, '#m1', 'm1'))
+            await popup.close(); await pg.close()
+
+        if want(9):
+            # ---------------------------------------------------------------- 9. restart
+            print('\n[9] Settings survive a browser restart and an extension reload')
+            await apply(mouseHosts=['localhost'], windowHosts=['localhost'])
+            sw_errors.extend(await sw.evaluate('globalThis.__errors || []'))
+            await ctx.close()
+            ctx = await launch(p); watch(ctx)
+            sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event('serviceworker', timeout=15000)
+            await sw.evaluate(HOOKS_JS)
+            s2 = await sw.evaluate('chrome.storage.local.get(null)')
+            check('after restart: the saved site lists are still there', s2['mouseHosts'] == ['localhost'] and s2['windowHosts'] == ['localhost'], s2)
+            # Known quirk (see README): at start-up the worker unregisters and re-registers everything, so
+            # the count dips to 0 for a moment. Wait for that to finish, then check the final state.
+            for _ in range(50):
+                n = await sw.evaluate('chrome.scripting.getRegisteredContentScripts().then(r => r.filter(x => x.id.startsWith("ut-")).length)')
+                if n == 4:
+                    break
+                await asyncio.sleep(0.1)
+            check('after restart: content scripts are registered again (once the start-up sync has finished)', n == 4, n)
+            pg = await fresh(); tid = await tab_id(BASE); await asyncio.sleep(0.4)
+            check('after restart: Mouse Controls work (nothing was re-enabled)', await right_click_unlocked(pg, '#m1', 'm1'))
+            check('after restart: Window Controls are active', await pg.evaluate(PROBE) == [])
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}'); await asyncio.sleep(0.5)
+            check('after restart: popup shows green', await popup.get_attribute('#dot', 'class') == 'dot green')
+            await popup.close(); await pg.close()
+
+            try:
+                await sw.evaluate('chrome.runtime.reload()')
+            except Exception:
+                pass                                    # the worker is killed mid-call, that is expected
+            try:
+                sw = await ctx.wait_for_event('serviceworker', timeout=12000)
+                await sw.evaluate(HOOKS_JS)
+                s3 = await sw.evaluate('chrome.storage.local.get(null)')
+                n = await sw.evaluate('chrome.scripting.getRegisteredContentScripts().then(r => r.filter(x => x.id.startsWith("ut-")).length)')
+                pg = await fresh()
+                check('after chrome.runtime.reload(): settings, registered scripts and behaviour are intact',
+                      s3['mouseHosts'] == ['localhost'] and n == 4 and await right_click_unlocked(pg, '#m1', 'm1'), (s3, n))
+                await pg.close()
+            except Exception:
+                # Headless Chromium leaves ANY extension that was loaded with --load-extension disabled after
+                # chrome.runtime.reload() (a blank test extension does the same), so this cannot be tested here.
+                # The browser-restart checks above cover persistence. Start a working browser for what follows.
+                skip('chrome.runtime.reload()', 'this headless Chromium disables command-line-loaded extensions on reload')
+                await ctx.close()
+                ctx = await launch(p); watch(ctx)
+                sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event('serviceworker', timeout=15000)
+                await sw.evaluate(HOOKS_JS)
+
+        if want(10):
+            # ---------------------------------------------------------------- 10. leaving a site
+            print('\n[10] Moving to another site turns the popup switches off again')
+            OTHER = BASE.replace('localhost', '127.0.0.1')
+
+            async def popup_for(url):
+                popup = await ctx.new_page()
+                await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={await tab_id(url)}')
+                await asyncio.sleep(0.5)
+                return popup
+
+            async def popup_switch(url, row):          # row 0 = Mouse Controls, row 1 = Window Controls
+                popup = await popup_for(url)
+                await popup.locator('label.row').nth(row).click()
+                await asyncio.sleep(1.6)               # the tab reloads
+                await popup.close()
+
+            async def goto(page, url, wait=1.2):
+                await page.goto(url)
+                await asyncio.sleep(wait)
+
+            await apply()
+            pg = await fresh()
+            await popup_switch(BASE, 0); await popup_switch(BASE, 1)
+            l = await lists()
+            check('popup switches are kept as "until you leave" rules, not in the saved lists',
+                  l['tempMouseHosts'] == ['localhost'] and l['tempWindowHosts'] == ['localhost'] and l['mouseHosts'] == [] and l['windowHosts'] == [], l)
+            popup = await popup_for(BASE)
+            note = await popup.inner_text('#mouseNote'); await popup.close()
+            check('popup says "On until you leave this site."', note == 'On until you leave this site.', note)
+            check('while you stay on the site both controls work',
+                  await right_click_unlocked(pg, '#m1', 'm1') and await pg.evaluate(PROBE) == [])
+
+            await goto(pg, BASE + '?page=2')
+            check('another page of the same site keeps everything on', (await lists())['tempMouseHosts'] == ['localhost'])
+            await goto(pg, SUB)
+            check('a subdomain of the same site (covered by the rule) keeps everything on',
+                  (await lists())['tempMouseHosts'] == ['localhost'] and await right_click_unlocked(pg, '#m1', 'm1'))
+
+            await goto(pg, OTHER)
+            l = await lists()
+            tid = await tab_id(OTHER)
+            icon = await sw.evaluate('(id) => (globalThis.__lastIcon || {})[id] || null', tid)
+            check('moving to another site turns EVERYTHING off (temporary rules removed)', l['tempMouseHosts'] == [] and l['tempWindowHosts'] == [], l)
+            check('...the toolbar icon of that tab is red again', icon == 'icons/status-red-16.png', icon)
+            popup = await popup_for(OTHER)
+            check('...and the popup shows both controls OFF for the new site', 'both controls are off' in (await popup.inner_text('#statusText')).lower())
+            await popup.close()
+            await goto(pg, BASE)
+            check('coming back to the first site: it is still off (right-click and window events blocked again)',
+                  not await right_click_unlocked(pg, '#m1', 'm1') and await pg.evaluate(PROBE) != [])
+            await pg.close()
+
+            await apply()
+            pg1 = await fresh()
+            await popup_switch(BASE, 0)
+            pg2 = await fresh()
+            await goto(pg1, OTHER)
+            check('two tabs on the site: leaving in one tab keeps it on while the other tab is still there',
+                  (await lists())['tempMouseHosts'] == ['localhost'])
+            await pg2.close(); await asyncio.sleep(1.2)
+            check('...and it is switched off when the last tab on the site is closed', (await lists())['tempMouseHosts'] == [])
+            await pg1.close()
+
+            await apply()
+            pg = await fresh()
+            await popup_switch(BASE, 0)
+            await pg.close(); await asyncio.sleep(1.2)
+            check('closing the tab switches it off', (await lists())['tempMouseHosts'] == [])
+
+            await apply(mouseHosts=['localhost'])
+            pg = await fresh()
+            await goto(pg, OTHER); await goto(pg, BASE)
+            check('saved rules (Options page) are NOT reset by moving between sites',
+                  (await lists())['mouseHosts'] == ['localhost'] and await right_click_unlocked(pg, '#m1', 'm1'))
+            await pg.close()
+
+            await apply()
+            pg = await fresh()
+            tab = {'id': await tab_id(BASE), 'url': BASE}
+            await sw.evaluate('(t) => onMenuClick({ menuItemId: "mouse-add" }, t)', tab); await asyncio.sleep(1.2)
+            await goto(pg, OTHER); await goto(pg, BASE)
+            check('"always allow on this hostname" (toolbar menu) is saved and survives moving between sites',
+                  (await lists())['mouseHosts'] == ['localhost'] and await right_click_unlocked(pg, '#m1', 'm1'))
+            await pg.close()
+
+            await apply(resetOnLeave=False)
+            pg = await fresh()
+            await popup_switch(BASE, 0)
+            l = await lists()
+            check('option off: the popup switch saves the site like before', l['mouseHosts'] == ['localhost'] and l['tempMouseHosts'] == [], l)
+            await goto(pg, OTHER); await goto(pg, BASE)
+            check('option off: it stays on after moving to another site and back', await right_click_unlocked(pg, '#m1', 'm1'))
+            await pg.close()
+
+        if want(11):
+            # ---------------------------------------------------------------- 11. rules are never dropped needlessly
+            print('\n[11] Changing the settings never unregisters a rule that did not change')
+            await apply(mouseHosts=['localhost'])
+            outcome = await sw.evaluate("""async () => {
+                const ids = async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
+                const keep = await ids();
+                let samples = 0, missing = 0, running = true;
+                const sampler = (async () => { while (running) { const now = await ids(); samples++; if (!keep.every((id) => now.includes(id))) missing++; } })();
+                for (const hosts of [['localhost', 'a.example.com'], ['localhost'], ['localhost', 'b.example.com', 'c.example.com'], ['localhost']]) {
+                  await chrome.storage.local.set({ mouseHosts: hosts });
+                  await chrome.storage.session.set({ tempWindowHosts: hosts.slice(1) });
+                  await new Promise((r) => setTimeout(r, 150));
+                }
+                running = false; await sampler;
+                return { samples, missing, keep: keep.length };
+            }""")
+            check(f"the registration of an unchanged rule was present in all {outcome['samples']} samples taken while other rules were added and removed",
+                  outcome['keep'] == 2 and outcome['samples'] > 20 and outcome['missing'] == 0, outcome)
+
+        if want(12):
+            # ---------------------------------------------------------------- 12. Force Paste
+            print('\n[12] Force Paste (right-click inside a text box)')
+            await apply()          # the site is NOT enabled: Force Paste must work without Mouse Controls
+            pg = await fresh()
+            tab = {'id': await tab_id(BASE), 'url': BASE}
+
+            async def force_paste(page, selector, text):
+                await page.evaluate('t => navigator.clipboard.writeText(t)', text)
+                await page.click(selector)
+                return await sw.evaluate('([t, f]) => forcePaste(t, f)', [tab, 0])
+
+            await pg.evaluate("""() => { document.body.insertAdjacentHTML('beforeend',
+                '<textarea id="ta"></textarea><input id="em" type="email"><input id="ro" readonly value="locked">' +
+                '<div id="ce" contenteditable="true" style="min-height:24px;border:1px solid #888"></div>'); }""")
+            await pg.evaluate('window.__inputs = 0; document.addEventListener("input", () => window.__inputs++)')
+
+            check('baseline: a normal paste into a field with onpaste="return false" is blocked',
+                  (await paste_into(pg, '#m3', 'hello world')) == '')
+            await pg.evaluate('document.querySelector("#m3").value = ""; window.__inputs = 0')
+            r = await force_paste(pg, '#m3', 'hello world')
+            check('Force Paste fills the field that blocks pasting', r.get('ok') and await pg.evaluate('document.querySelector("#m3").value') == 'hello world', r)
+            check('...and tells the page the value changed (React/Vue-style listeners hear an input event)', await pg.evaluate('window.__inputs') >= 1)
+
+            check('baseline: a normal paste into a field that wipes pastes longer than 2 characters is blocked',
+                  (await paste_into(pg, '#m14', 'abcdefgh')) == '')
+            r = await force_paste(pg, '#m14', 'abcdefgh')
+            check('Force Paste gets past the "input" paste limit', r.get('ok') and await pg.evaluate('document.querySelector("#m14").value') == 'abcdefgh', r)
+
+            await pg.evaluate('document.querySelector("#ta").value = "xxXXxx"')
+            await pg.evaluate('document.querySelector("#ta").focus(); document.querySelector("#ta").setSelectionRange(2, 4)')
+            await pg.evaluate('t => navigator.clipboard.writeText(t)', 'YY')
+            r = await sw.evaluate('([t, f]) => forcePaste(t, f)', [tab, 0])
+            check('Force Paste replaces the selected text, like a real paste', r.get('ok') and await pg.evaluate('document.querySelector("#ta").value') == 'xxYYxx', r)
+
+            r = await force_paste(pg, '#em', 'a@b.co')
+            check('email fields (no text selection) work too', r.get('ok') and await pg.evaluate('document.querySelector("#em").value') == 'a@b.co', r)
+            r = await force_paste(pg, '#ce', 'rich text box')
+            check('contenteditable boxes work too', r.get('ok') and 'rich text box' in await pg.evaluate('document.querySelector("#ce").innerText'), r)
+
+            await pg.evaluate('document.querySelector("#m3").value = ""')
+            await pg.evaluate('t => navigator.clipboard.writeText(t)', 'via menu')
+            await pg.click('#m3')
+            await sw.evaluate('([t]) => onMenuClick({ menuItemId: "force-paste", frameId: 0 }, t)', [tab]); await asyncio.sleep(0.5)
+            check('the "Force Paste" menu item does the same', await pg.evaluate('document.querySelector("#m3").value') == 'via menu')
+
+            await pg.evaluate('document.activeElement.blur()')
+            r = await sw.evaluate('([t, f]) => forcePaste(t, f)', [tab, 0])
+            check('no text box focused -> clear message, nothing happens', r.get('ok') is False and 'text box' in r.get('message', ''), r)
+            r = await force_paste(pg, '#ro', 'nope')
+            check('read-only field -> refused', r.get('ok') is False and await pg.evaluate('document.querySelector("#ro").value') == 'locked', r)
+            await pg.evaluate('t => navigator.clipboard.writeText(t)', '')
+            await pg.click('#m3')
+            r = await sw.evaluate('([t, f]) => forcePaste(t, f)', [tab, 0])
+            check('empty clipboard -> clear message', r.get('ok') is False and 'clipboard' in r.get('message', ''), r)
+            await pg.close()
+
+        if want(13):
+            # ---------------------------------------------------------------- 13. errors + Chrome's own view
+            print('\n[13] Errors and how Chrome sees the extension')
+            sw_errors.extend(await sw.evaluate('globalThis.__errors || []'))
+            check('service worker: no errors, unhandled rejections or console.error calls', not sw_errors, sw_errors[:3])
+            check('pages, popup and options: no console errors or uncaught exceptions', not console_errors and not page_errors, (console_errors + page_errors)[:3])
+            try:
+                ext_page = await ctx.new_page()
+                await ext_page.goto('chrome://extensions'); await asyncio.sleep(1.5)
+                items = await ext_page.evaluate("""() => { const out = [];
+                    const walk = (root) => { for (const el of root.querySelectorAll('*')) {
+                        if (el.tagName === 'EXTENSIONS-ITEM' && el.data) out.push({ name: el.data.name, state: el.data.state,
+                            location: el.data.location, runtime: (el.data.runtimeErrors || []).length, manifest: (el.data.manifestErrors || []).length });
+                        if (el.shadowRoot) walk(el.shadowRoot); } };
+                    walk(document); return out; }""")
+                mine = [i for i in items if i['name'] == 'TabShift']
+                check('chrome://extensions lists "TabShift", loaded unpacked and enabled',
+                      len(mine) == 1 and mine[0]['location'] == 'UNPACKED' and mine[0]['state'] == 'ENABLED', items)
+                check('chrome://extensions reports no runtime or manifest errors', bool(mine) and mine[0]['runtime'] == 0 and mine[0]['manifest'] == 0, mine)
+                await ext_page.close()
+            except Exception as error:
+                skip('chrome://extensions page check', str(error)[:120])
+
+        await ctx.close()
+
+    print('\n' + ('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED: ' + '; '.join(failures)))
+    sys.exit(1 if failures else 0)
+
+
+asyncio.run(main())

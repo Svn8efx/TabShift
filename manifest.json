@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "TabShift",
+  "version": "2.2.0",
+  "description": "Customize browser interactions with independent Mouse and Window controls.",
+  "permissions": [
+    "storage",
+    "scripting",
+    "contextMenus",
+    "notifications",
+    "clipboardRead",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "*://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "TabShift",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/status-red-16.png",
+      "32": "icons/status-red-32.png",
+      "48": "icons/status-red-48.png",
+      "128": "icons/status-red-128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
