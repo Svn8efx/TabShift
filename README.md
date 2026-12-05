@@ -83,7 +83,7 @@ Not every website needs the same settings.
 
 Watch the quick installation guide:
 
-https://github.com/Svn8efx/TabShift/blob/main/docs/demos/installation.mp4
+https://github.com/user-attachments/assets/0e83c4c2-210c-4a15-8a72-19e3ba4880a0
 
 ### Step 1 — Download
 
