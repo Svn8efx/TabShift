@@ -245,9 +245,12 @@ The project includes static checks and automated Chromium testing.
 | Failed tests | 0 |
 | Skipped tests | 1 |
 
-The skipped test concerns an extension reload operation that isn't supported in the command-line test environment.
+The skipped test is `chrome.runtime.reload()`, which isn't supported for command-line-loaded extensions in the headless Chromium test environment.
 
-Run them yourself with `python test/check_assets.py` and `python test/e2e_chromium.py`. They were run in a headless Chromium build; other browsers and operating systems haven't been tested yet.
+Run the tests yourself from the project root:
+
+| python test/check_assets.py |
+| python test/e2e_chromium.py |
 
 ---
 
@@ -288,6 +291,5 @@ A small project, but a lot going on under the hood.
     If you find this project interesting, consider giving it a ⭐
   </p>
 
-  <sub>Built with curiosity and a lot of JavaScript.</sub>
 
 </div>
