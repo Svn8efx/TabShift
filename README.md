@@ -81,7 +81,9 @@ Not every website needs the same settings.
 
 ## 🚀 Installation
 
-TabShift is currently available as a source project. You can load it directly into Chrome without downloading it from the Chrome Web Store.
+Watch the quick installation guide:
+
+https://github.com/Svn8efx/TabShift/blob/main/docs/demos/installation.mp4
 
 ### Step 1 — Download
 
