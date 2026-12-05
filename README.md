@@ -230,7 +230,7 @@ Your browser settings should stay yours.
 
 TabShift requests broad website access so it can apply its controls to websites you choose. Its scripts are registered for enabled sites rather than intentionally running on every website.
 
-**About the clipboard:** Force Paste needs Chrome's clipboard permission, so Chrome shows the warning "Read data you copy and paste" when you install or update TabShift. The clipboard is read only at the moment you choose Force Paste. The text goes straight into the box you right-clicked and is never stored or sent anywhere.
+**About the clipboard:** Force Paste needs Chrome's clipboard permission, so Chrome shows the warning "Read data you copy and paste" when you install or update TabShift. The clipboard is read only at the moment you choose Force Paste. The text goes straight into the selected text box and is never stored or sent anywhere.
 
 Which site each open tab is on is remembered in memory only (so TabShift can turn things off when you leave a site) and is cleared when you close the browser.
 
