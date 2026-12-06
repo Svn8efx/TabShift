@@ -98,7 +98,7 @@ https://github.com/user-attachments/assets/0e83c4c2-210c-4a15-8a72-19e3ba4880a0
 2. Visit `chrome://extensions`.
 3. Enable **Developer mode** in the top-right corner.
 4. Click **Load unpacked**.
-5. Select the extracted folder that contains `manifest.json` (GitHub names it `tabshift-main`).
+5. Select the extracted folder that contains `manifest.json` (GitHub names it `TabShift-main`).
 
 ### Step 3 — You're in!
 
