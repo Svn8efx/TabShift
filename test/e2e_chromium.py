@@ -242,6 +242,11 @@ async def main():
             check('popup background is #111111 and text is white (default gold theme)', info['bg'] == 'rgb(17, 17, 17)' and info['color'] == 'rgb(255, 255, 255)', (info['bg'], info['color']))
             check('popup switches are "Mouse Controls" and "Window Controls"', info['labels'] == ['Mouse Controls', 'Window Controls'], info['labels'])
             check('no "UnlockTab" anywhere in the popup text', 'unlocktab' not in info['text'].lower())
+            font = await popup.evaluate("""async () => { await document.fonts.ready;
+                const host = getComputedStyle(document.getElementById('host'));
+                return { family: host.fontFamily, style: host.fontStyle,
+                         loaded: [...document.fonts].some((f) => f.family.replace(/["']/g, '') === 'Lora' && f.status === 'loaded') }; }""")
+            check('the site name uses the bundled Lora italic font, and it loads', 'Lora' in font['family'] and font['style'] == 'italic' and font['loaded'], font)
             await popup.close(); await pg.close()
             opt = await ctx.new_page()
             await opt.goto(f'chrome-extension://{ext_id}/options/options.html')

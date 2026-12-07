@@ -178,7 +178,8 @@ tabshift/
 ├── popup/
 │   ├── popup.html
 │   ├── popup.css
-│   └── popup.js
+│   ├── popup.js
+│   └── fonts/          (Lora Italic for the site name + its licence)
 │
 ├── options/
 │   ├── options.html
@@ -245,8 +246,8 @@ The project includes static checks and automated Chromium testing.
 
 | Test | Result |
 |---|---:|
-| Static checks | 33 passed |
-| Chromium test cases | 139 passed |
+| Static checks | 34 passed |
+| Chromium test cases | 140 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 
@@ -262,6 +263,8 @@ Run the tests yourself from the project root:
 ## 📜 License
 
 TabShift's own code and artwork are released under the [MIT License](LICENSE).
+
+The popup shows the site name in **Lora Italic** by The Lora Project Authors, included in `popup/fonts/` under the [SIL Open Font License 1.1](popup/fonts/OFL.txt).
 
 TabShift does not contain code copied from other extensions. It re-implements behaviour described in the public listings of [Allow Right Click](https://webextension.org/listing/allow-right-click.html) and [Always Active Window](https://webextension.org/listing/always-active.html) (both MPL 2.0). Those names belong to their authors, and TabShift is not affiliated with or endorsed by them. If you ever copy files from those projects into this one, those files must keep their MPL 2.0 headers.
 

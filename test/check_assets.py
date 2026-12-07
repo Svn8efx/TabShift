@@ -132,7 +132,7 @@ INTERNAL = re.compile(r'__unlockTab\w*|unlocktab\.(?:window|mouse)|data-unlockta
 text_files = all_files('manifest.json', 'background.js', 'src', 'popup', 'options', 'offscreen', 'test', 'tools', 'README.md', 'LICENSE')
 leftovers, internal = [], {}
 for f in text_files:
-    if f.endswith(('.png', '.pyc')) or os.path.basename(f) in ('check_assets.py', 'e2e_chromium.py'):  # these two search for the old name on purpose
+    if f.endswith(('.png', '.pyc', '.ttf')) or os.path.basename(f) in ('check_assets.py', 'e2e_chromium.py'):  # these two search for the old name on purpose
         continue
     with open(f, encoding='utf-8') as fh:
         for n, line in enumerate(fh, 1):
@@ -146,6 +146,9 @@ print('        internal identifiers kept on purpose:', ', '.join(f'{k} x{v}' for
 net = re.compile(r'\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|importScripts\s*\(\s*[\'"]https?:')
 hits = [os.path.relpath(f, ROOT) for f in all_files('background.js', 'src', 'popup', 'options', 'offscreen', exts='.js') if net.search(open(f, encoding='utf-8').read())]
 check('no network request APIs (fetch, XHR, WebSocket, beacon) in the extension code', not hits, hits)
+fonts = all_files('popup', exts='.ttf')
+check(f'every bundled font ({len(fonts)}) has its licence file (OFL.txt) next to it',
+      all(os.path.exists(os.path.join(os.path.dirname(f), 'OFL.txt')) for f in fonts), [os.path.relpath(f, ROOT) for f in fonts])
 check('no remotely hosted scripts in the HTML pages', not re.search(r'<script[^>]+src="https?:', read('popup/popup.html') + read('options/options.html')))
 
 # ---------------------------------------------------------------- README
