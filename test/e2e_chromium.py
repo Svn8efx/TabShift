@@ -438,9 +438,43 @@ async def main():
             check('"Unblock this page now" works without a reload', await right_click_unlocked(pg, '#m1', 'm1'))
             badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
             check('...and shows badge M (this page only)', badge == 'M', badge)
+            label = (await popup.inner_text('#once')).strip()
+            check('...and the button says "Unblocked on this page ✓"', label == 'Unblocked on this page ✓', label)
             await pg.reload(); await asyncio.sleep(0.5)
             badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
             check('...and it is gone after a reload (nothing was saved)', badge == '' and not await right_click_unlocked(pg, '#m1', 'm1'), badge)
+            await popup.close(); await pg.close()
+
+            # A switch that fails shows a red error box, and it stays after the popup redraws itself
+            await apply()
+            pg = await fresh()
+            tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}'); await asyncio.sleep(0.4)
+            await popup.evaluate("chrome.runtime.sendMessage = async () => ({ ok: false, message: 'simulated failure' })")
+            await popup.click('#mouseRow'); await asyncio.sleep(0.8)
+            hint = await popup.inner_text('#hint')
+            is_error = await popup.evaluate("document.querySelector('#hint').classList.contains('error')")
+            check('a failed switch shows an error box with the reason', is_error and 'simulated failure' in hint, hint)
+            check('...and the switch shows the real state (still off)', not await popup.is_checked('#mouse'))
+            await popup.click('#once'); await asyncio.sleep(0.8)  # the next action replaces the message
+            hint2 = await popup.inner_text('#hint')
+            check('...the next action replaces it (here: another simulated failure)', 'simulated failure' in hint2 and hint2.count("Couldn't") == 1, hint2)
+            await popup.close(); await pg.close()
+
+            # A page TabShift can't run on (a browser page) explains why; a normal website shows no such text
+            vp = await ctx.new_page(); await vp.goto('chrome://version'); await asyncio.sleep(0.4)
+            vid = await sw.evaluate('() => chrome.tabs.query({}).then((ts) => ts.filter((t) => !t.url || !t.url.startsWith("http")).map((t) => t.id).pop())')
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={vid}'); await asyncio.sleep(0.4)
+            hint = await popup.inner_text('#hint')
+            check("browser page -> the popup explains that browsers don't let extensions run there",
+                  "Browsers don't let extensions work on their own pages" in hint and await popup.is_disabled('#mouse'), hint)
+            await popup.close(); await vp.close()
+            pg = await fresh(); tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}'); await asyncio.sleep(0.4)
+            check('...and a normal website shows no such text', "Browsers don't let" not in await popup.inner_text('main'))
             await popup.close(); await pg.close()
 
             # themes: clicking the logo goes gold -> pink -> neon -> gold, and the choice is saved

@@ -329,6 +329,14 @@ footer a:focus-visible {
   cursor: default;
 }
 
+/* after "Unblock this page now": a clear "done" state instead of a dimmed button */
+#once.done:disabled {
+  opacity: 1;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 footer {
   display: flex;
   flex-wrap: wrap;
@@ -355,4 +363,15 @@ footer a:hover {
 
 .hint:empty {
   display: none;
+}
+
+/* something went wrong: a small box that is easy to notice in every theme */
+.hint.error {
+  padding: 8px 10px;
+  border: 1px solid var(--red);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TabShift",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Customize browser interactions with independent Mouse and Window controls.",
   "permissions": [
     "storage",

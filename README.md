@@ -66,7 +66,8 @@ Not every website needs the same settings.
 - Popup switches turn off again when you move to another site. Want a site to stay on? Save it in the options.
 - Manage which websites TabShift applies to.
 - Configure site-specific Window Controls policies.
-- Use a one-time unblock action when you need it.
+- Use a one-time unblock action when you need it. The button confirms it with "Unblocked on this page ✓".
+- If a switch can't be changed, the popup shows a short error with what went wrong. On pages where TabShift can't run, it explains why.
 - Three popup themes, Gold, Pink and Neon: click the logo to switch. Each time the browser starts, one is picked at random.
 
 ---
@@ -245,7 +246,7 @@ The project includes static checks and automated Chromium testing.
 | Test | Result |
 |---|---:|
 | Static checks | 33 passed |
-| Chromium test cases | 133 passed |
+| Chromium test cases | 139 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 
