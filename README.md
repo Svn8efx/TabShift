@@ -55,6 +55,7 @@ Customize the visibility and focus signals exposed to webpages.
 - Customize blur, focus and mouseleave event behavior.
 - Override certain focus-related checks.
 - Configure individual policies for different websites.
+- Ask Chrome not to unload the tab automatically (Memory Saver) while Window Controls are on. You can see it in `chrome://discards` ("Auto Discardable" column).
 
 ### Per-site controls
 
@@ -214,6 +215,7 @@ tabshift/
 
 - **Mouse Controls can confuse web apps** that handle copy, paste, selection or right-click themselves (Google Docs, Sheets, Notion, rich-text editors). Switch it on only where you need it.
 - **Window Controls change what the page can see in the browser.** They can't hide anything from your operating system or a website's servers, and the browser still slows down background tabs.
+- **"Don't unload this tab" is a request, not a guarantee.** With Window Controls on, TabShift asks Chrome not to discard the tab *automatically*. It does not stop Chrome from freezing a long-hidden tab or slowing its timers, you can still unload it yourself, and it is not yet verified that Memory Saver (or Edge's sleeping tabs / Brave) always respects it. TabShift switches back only the tabs it changed itself. If you remove the extension, tabs that were open may keep the setting until you close them.
 - TabShift doesn't run on `chrome://` pages, the Chrome Web Store or Chrome's PDF viewer.
 - Please don't use it to get around proctored exams or monitoring you agreed to follow.
 
@@ -243,7 +245,7 @@ The project includes static checks and automated Chromium testing.
 | Test | Result |
 |---|---:|
 | Static checks | 33 passed |
-| Chromium test cases | 122 passed |
+| Chromium test cases | 133 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 

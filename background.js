@@ -227,9 +227,47 @@ async function refreshTab(tab) {
     });
     await chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: COLORS[color] });
     await chrome.action.setTitle({ tabId: tab.id, title: describe(state) });
+    await keepLoaded(tab.id, state.supported && state.window);
   } catch (error) {
     // the tab was closed while we were working: nothing to do
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tabs with Window Controls ON: ask Chrome not to unload them automatically
+// ---------------------------------------------------------------------------
+// Memory Saver / automatic tab discarding unloads background tabs, which throws the page away.
+// For a tab with Window Controls ON, TabShift sets autoDiscardable = false. This only asks Chrome
+// not to AUTO-discard: it does not stop freezing or timer throttling. TabShift changes back only
+// the tabs it changed itself (keptTabs), so a choice made in chrome://discards or by another
+// extension is left alone. One change at a time, because keptTabs is read and written back.
+let keepChain = Promise.resolve();
+function keepLoaded(tabId, wanted) {
+  const run = keepChain.then(() => keepLoadedNow(tabId, wanted));
+  keepChain = run.catch(() => {});
+  return run;
+}
+
+async function keepLoadedNow(tabId, wanted) { // wanted === null: the tab was closed
+  const { keptTabs } = await chrome.storage.session.get({ keptTabs: {} });
+  const ours = Boolean(keptTabs[tabId]);
+  if (wanted === null) {
+    if (!ours) return;
+    delete keptTabs[tabId];
+  } else {
+    const tab = await chrome.tabs.get(tabId); // fresh values, not the ones from the event
+    if (tab.discarded) return;                // already unloaded: handled when it loads again
+    if (wanted && tab.autoDiscardable !== false) {
+      await chrome.tabs.update(tabId, { autoDiscardable: false });
+      keptTabs[tabId] = true;
+    } else if (!wanted && ours) {
+      if (tab.autoDiscardable === false) await chrome.tabs.update(tabId, { autoDiscardable: true });
+      delete keptTabs[tabId];
+    } else {
+      return; // nothing to change
+    }
+  }
+  await chrome.storage.session.set({ keptTabs });
 }
 
 async function refreshAll() {
@@ -288,6 +326,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   setOnce(tabId, false);
   trackTab(tabId, null);
+  keepLoaded(tabId, null).catch(() => {});
 });
 
 // Settings edited anywhere (options page, popup, context menu) -> re-register + redraw icons.

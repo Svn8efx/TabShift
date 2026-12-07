@@ -775,6 +775,64 @@ async def main():
             check('empty clipboard -> clear message', r.get('ok') is False and 'clipboard' in r.get('message', ''), r)
             await pg.close()
 
+        if want(14):
+            # ---------------------------------------------------------------- 14. keep Window Controls tabs loaded
+            print('\n[14] Tabs with Window Controls ON are not auto-discarded (Memory Saver)')
+            OTHER = BASE.replace('localhost', '127.0.0.1')
+            ad = '(id) => chrome.tabs.get(id).then((t) => t.autoDiscardable)'
+            kept = '() => chrome.storage.session.get({ keptTabs: {} }).then((s) => s.keptTabs)'
+            await apply(windowHosts=['localhost'])
+            pg = await fresh(); tid = await tab_id(BASE)
+            other = await fresh(OTHER); oid = await tab_id(OTHER)
+            await asyncio.sleep(0.3)
+            check('Window Controls ON (saved rule) -> the tab is not auto-discardable', await sw.evaluate(ad, tid) is False)
+            check('a tab on another site stays auto-discardable', await sw.evaluate(ad, oid) is True)
+            await pg.goto(OTHER + '?left=1'); await asyncio.sleep(0.4)
+            check('after leaving the site -> auto-discardable again', await sw.evaluate(ad, tid) is True)
+            await pg.goto(BASE); await asyncio.sleep(0.4)
+            check('back on the site -> not auto-discardable again', await sw.evaluate(ad, tid) is False)
+            await apply(); await asyncio.sleep(0.4)
+            check('rule removed -> auto-discardable again, and TabShift forgets the tab',
+                  await sw.evaluate(ad, tid) is True and await sw.evaluate(kept) == {}, await sw.evaluate(kept))
+
+            await apply(reloadOnChange=False)
+            await sw.evaluate('(id) => chrome.tabs.get(id).then((tab) => setSite("window", tab, true, false))', tid); await asyncio.sleep(0.4)
+            check('"until you leave this site" switch from the popup -> not auto-discardable', await sw.evaluate(ad, tid) is False)
+            await apply(); await asyncio.sleep(0.4)
+
+            # A tab someone else made non-discardable (chrome://discards, another extension) is left alone.
+            await sw.evaluate('(id) => chrome.tabs.update(id, { autoDiscardable: false })', oid)
+            await sw.evaluate('refreshAll()')
+            check("a tab made non-discardable by someone else stays that way (other site)", await sw.evaluate(ad, oid) is False)
+            await sw.evaluate('(id) => chrome.tabs.update(id, { autoDiscardable: false })', tid)
+            await apply(windowHosts=['localhost']); await asyncio.sleep(0.3)
+            await apply(); await asyncio.sleep(0.4)
+            check("...and when Window Controls go on and off again on its site, TabShift does not switch it back",
+                  await sw.evaluate(ad, tid) is False and await sw.evaluate(kept) == {}, await sw.evaluate(kept))
+            for i in (tid, oid):
+                await sw.evaluate('(id) => chrome.tabs.update(id, { autoDiscardable: true })', i)
+
+            await apply(windowHosts=['localhost']); await asyncio.sleep(0.3)
+            check('TabShift remembers the tab it changed', str(tid) in await sw.evaluate(kept))
+            await pg.close(); await asyncio.sleep(0.4)
+            check('closing that tab -> TabShift forgets it', str(tid) not in await sw.evaluate(kept), await sw.evaluate(kept))
+            await other.close()
+
+            sw_errors.extend(await sw.evaluate('globalThis.__errors || []'))
+            await ctx.close()
+            ctx = await launch(p); watch(ctx)
+            sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event('serviceworker', timeout=15000)
+            await sw.evaluate(HOOKS_JS)
+            for _ in range(50):
+                n = await sw.evaluate('chrome.scripting.getRegisteredContentScripts().then(r => r.filter(x => x.id.startsWith("ut-")).length)')
+                if n == 2:
+                    break
+                await asyncio.sleep(0.1)
+            pg = await fresh(); tid = await tab_id(BASE); await asyncio.sleep(0.4)
+            check('after a browser restart with the saved rule -> the tab is not auto-discardable', await sw.evaluate(ad, tid) is False)
+            await pg.close()
+            await apply()
+
         if want(13):
             # ---------------------------------------------------------------- 13. errors + Chrome's own view
             print('\n[13] Errors and how Chrome sees the extension')

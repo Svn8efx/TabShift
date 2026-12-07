@@ -3,6 +3,7 @@
 :root {
   --bg: #111111;
   --surface: #18181b;
+  --surface-on: #2a2416; /* a control's box while its switch is on: a bit deeper, toward the accent */
   --border: #3a3226;
   --text: #ffffff;
   --muted: #a8a29e;
@@ -27,6 +28,7 @@
 :root[data-theme="pink"] {
   --bg: #f7a8c4;
   --surface: #f9c0d4;
+  --surface-on: #f190b4;
   --border: #e87aa3;
   --text: #3d0a24;
   --muted: #7a2a50;
@@ -48,6 +50,7 @@
 :root[data-theme="neon"] {
   --bg: #120e2a;
   --surface: #1a1538;
+  --surface-on: #1c2d52;
   --border: rgba(34, 211, 238, 0.55);
   --text: #e0f7ff;
   --muted: #8fa3c7;
@@ -220,6 +223,12 @@ h1 {
   border-radius: 16px;
   background: var(--surface);
   cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+/* switched on: the whole box turns a shade deeper */
+.row:has(input:checked) {
+  background: var(--surface-on);
 }
 
 .row.disabled {
