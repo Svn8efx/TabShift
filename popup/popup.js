@@ -4,6 +4,7 @@ const DEFAULTS = { mouseHosts: [], windowHosts: [], policies: {}, log: false, re
 const $ = (id) => document.getElementById(id);
 const els = {
   host: $('host'),
+  copyHost: $('copyHost'),
   dot: $('dot'),
   statusText: $('statusText'),
   mouse: $('mouse'),
@@ -12,7 +13,6 @@ const els = {
   windowRow: $('windowRow'),
   mouseNote: $('mouseNote'),
   windowNote: $('windowNote'),
-  once: $('once'),
   hint: $('hint'),
 };
 
@@ -40,21 +40,20 @@ function setHint(text, kind) {
   els.hint.classList.toggle('error', kind === 'error');
 }
 
-const ONCE_LABEL = 'Unblock this page now (no reload)';
-const ONCE_DONE = 'Unblocked on this page \u2713';
 
 // Saved settings (storage.local) + the "until you leave this site" rules and tab flags (storage.session)
 const loadSettings = async () => ({
   ...(await chrome.storage.local.get(DEFAULTS)),
-  ...(await chrome.storage.session.get({ tempMouseHosts: [], tempWindowHosts: [], onceTabs: {} })),
+  ...(await chrome.storage.session.get({ tempMouseHosts: [], tempWindowHosts: [] })),
 });
 
 async function render() {
   const tab = await currentTab().catch(() => null); // e.g. the tab was closed while the popup is open
   const settings = await loadSettings();
-  const state = M.siteState(tab && tab.url, settings, tab && settings.onceTabs[tab.id]);
+  const state = M.siteState(tab && tab.url, settings);
 
   els.host.textContent = state.supported ? state.host : (tab && tab.url) || 'No page';
+  els.copyHost.hidden = !state.supported;
 
   // Not an http(s) page: nothing can run here
   if (!state.supported) {
@@ -66,9 +65,6 @@ async function render() {
       els[key + 'Row'].classList.add('disabled');
       els[key + 'Note'].textContent = '';
     }
-    els.once.disabled = true;
-    els.once.textContent = ONCE_LABEL;
-    els.once.classList.remove('done');
     if (problem) setHint(problem, 'error');
     else {
       setHint(
@@ -88,17 +84,16 @@ async function render() {
         ? 'Both controls are ON for this site'
         : `${state.mouse ? 'Mouse' : 'Window'} Controls ON, ${state.mouse ? 'Window' : 'Mouse'} Controls OFF`;
 
-  const describeRules = (rules, temp, once) => {
+  const describeRules = (rules, temp) => {
     if (rules.length) {
       if (exactRule(rules, state.host)) return { text: 'Always on for this site.', locked: false };
       return { text: `On because of the rule "${rules[0]}". Edit it in Options.`, locked: true };
     }
     if (temp.length) return { text: 'On until you leave this site.', locked: false };
-    if (once) return { text: 'On for this page only. Reload to turn it off.', locked: false };
     return { text: '', locked: false };
   };
 
-  const mouse = describeRules(state.mouseRules, state.mouseTemp, state.mouseOnce);
+  const mouse = describeRules(state.mouseRules, state.mouseTemp);
   const win = describeRules(state.windowRules, state.windowTemp, false);
 
   els.mouse.checked = state.mouse;
@@ -109,16 +104,12 @@ async function render() {
   els.windowRow.classList.toggle('disabled', win.locked);
   els.mouseNote.textContent = mouse.text;
   els.windowNote.textContent = win.text;
-  els.once.disabled = state.mouseOnce;
-  // after "Unblock this page now": say it worked, instead of only dimming the button
-  els.once.textContent = state.mouseOnce ? ONCE_DONE : ONCE_LABEL;
-  els.once.classList.toggle('done', state.mouseOnce);
   if (problem) setHint(problem, 'error');
   else setHint(settings.reloadOnChange ? '' : 'Reload the tab for changes to take effect.');
 }
 
 async function busy(message, work) {
-  for (const el of [els.mouse, els.window, els.once]) el.disabled = true;
+  for (const el of [els.mouse, els.window]) el.disabled = true;
   els.statusText.textContent = message;
   problem = '';
   try {
@@ -134,15 +125,9 @@ async function toggle(feature) {
   const enabled = els[feature].checked;
   const label = feature === 'mouse' ? 'Mouse Controls' : 'Window Controls';
 
-  await busy(`${enabled ? 'Turning on' : 'Turning off'} ${label} and reloading...`, async () => {
+  const reloads = !(feature === 'mouse' && enabled); // Mouse Controls switch on without a reload
+  await busy(`${enabled ? 'Turning on' : 'Turning off'} ${label}${reloads ? ' and reloading' : ''}...`, async () => {
     const tab = await currentTab();
-    const settings = await loadSettings();
-    const state = M.siteState(tab.url, settings, settings.onceTabs[tab.id]);
-    // Switching off something that was only injected "for this page" just needs a reload
-    if (!enabled && feature === 'mouse' && state.mouseOnce && !state.mouseRules.length) {
-      await chrome.runtime.sendMessage({ cmd: 'reload-tab', tabId: tab.id });
-      return;
-    }
     const reply = await chrome.runtime.sendMessage({ cmd: 'toggle', feature, tabId: tab.id, enabled });
     if (reply && !reply.ok) showProblem(reply.message);
   });
@@ -151,21 +136,13 @@ async function toggle(feature) {
 els.mouse.addEventListener('change', () => toggle('mouse'));
 els.window.addEventListener('change', () => toggle('window'));
 
-els.once.addEventListener('click', async () => {
-  await busy('Unblocking this page...', async () => {
-    const tab = await currentTab();
-    const reply = await chrome.runtime.sendMessage({ cmd: 'unblock-once', tabId: tab.id });
-    if (reply && !reply.ok) showProblem(reply.message);
-  });
-});
-
 $('options').addEventListener('click', (event) => {
   event.preventDefault();
   chrome.runtime.openOptionsPage();
 });
 
 // Themes: click the logo to go to the next one. background.js picks one at random at browser start-up.
-const THEMES = ['gold', 'pink', 'neon'];
+const THEMES = ['gold', 'pink', 'neon', 'matcha', 'mono'];
 let theme = 'gold';
 
 async function loadTheme() {
@@ -184,3 +161,19 @@ $('theme').addEventListener('click', () => {
 chrome.storage.onChanged.addListener((changes) => (changes.theme ? loadTheme() : render()));
 loadTheme();
 render();
+
+// Copy the site name (for example to paste it into the Options lists). Clicking the popup is the
+// user action the browser needs; no extra permission is used.
+els.copyHost.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(els.host.textContent.trim());
+    els.copyHost.classList.add('copied');
+    els.copyHost.title = 'Copied';
+    setTimeout(() => {
+      els.copyHost.classList.remove('copied');
+      els.copyHost.title = 'Copy the site name';
+    }, 1200);
+  } catch (error) {
+    els.copyHost.title = "Couldn't copy";
+  }
+});

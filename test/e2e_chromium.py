@@ -170,16 +170,22 @@ async def main():
             await asyncio.sleep(0.15)
             return await page.evaluate(f'document.querySelector("{sel}").value')
 
-        async def run_methods(url=BASE, inject=False):
-            """Returns {n: True} when method n WORKS (i.e. is not blocked)."""
+        async def run_methods(url=BASE, live=False):
+            """Returns {n: True} when method n WORKS (i.e. is not blocked).
+            live=True: the page is loaded first, then Mouse Controls are switched on like the popup does
+            (no reload: the scripts are added to the open page)."""
             R = {}
 
             async def page_for():
+                if not live:
+                    return await fresh(url)
+                await apply()
                 pg = await fresh(url)
-                if inject:
-                    reply = await sw.evaluate('(id) => unblockOnce(id)', await tab_id(url))
-                    assert reply.get('ok'), reply
-                    await asyncio.sleep(0.3)
+                await pg.evaluate('window.__marker = 1')
+                reply = await sw.evaluate('(id) => chrome.tabs.get(id).then((t) => setSite("mouse", t, true, false))', await tab_id(url))
+                assert reply.get('ok') and reply.get('live'), reply
+                await asyncio.sleep(0.3)
+                assert await pg.evaluate('window.__marker') == 1, 'the page was reloaded'
                 return pg
 
             pg = await page_for(); R[1] = await right_click_unlocked(pg, '#m1', 'm1'); await pg.close()
@@ -264,8 +270,8 @@ async def main():
             await apply(mouseHosts=['localhost'])
             report('site enabled by rule "localhost" -> all 16 work', await run_methods(), True)
 
+            report('Mouse Controls switched on while the page is open (no reload) -> all 16 work', await run_methods(live=True), True)
             await apply()
-            report('"Unblock this page now" (injected into the loaded page) -> all 16 work', await run_methods(inject=True), True)
 
         if want(2):
             # ---------------------------------------------------------------- 2. wildcard / scheme rules
@@ -376,7 +382,7 @@ async def main():
 
         if want(5):
             # ---------------------------------------------------------------- 5. popup: enable per site + reload
-            print('\n[5] Popup: enable a site, page reloads')
+            print('\n[5] Popup: enable a site (Mouse: at once; Window: page reloads)')
             await apply()
             pg = await fresh()
             tid = await tab_id(BASE)
@@ -398,13 +404,12 @@ async def main():
                 return False
 
             await pg.evaluate('window.__marker = 1')
-            await popup.locator('label.row').nth(0).click()
-            check('Mouse switch -> tab reloads automatically', await reloaded(pg))
+            await popup.locator('label.row').nth(0).click(); await asyncio.sleep(1.0)
+            check('Mouse switch on -> the page is NOT reloaded (nothing typed is lost)', await pg.evaluate('window.__marker') == 1)
             s = await lists()
             check('Mouse switch turned "localhost" on until you leave the site (not added to the saved list)',
                   s['tempMouseHosts'] == ['localhost'] and s['mouseHosts'] == [], s)
-            await asyncio.sleep(0.4)
-            check('after the reload right-click works on the page', await right_click_unlocked(pg, '#m1', 'm1'))
+            check('...and right-click works on the page straight away', await right_click_unlocked(pg, '#m1', 'm1'))
 
             await pg.evaluate('window.__marker = 1')
             await popup.locator('label.row').nth(1).click()
@@ -415,7 +420,8 @@ async def main():
 
             await pg.evaluate('window.__marker = 1')
             await popup.locator('label.row').nth(0).click()
-            await reloaded(pg); await asyncio.sleep(0.4)
+            check('Mouse switch off -> tab reloads (added scripts cannot be taken out of a page)', await reloaded(pg))
+            await asyncio.sleep(0.4)
             s = await lists()
             check('Mouse switch off -> removed from the lists and blocks again',
                   s['mouseHosts'] == [] and s['tempMouseHosts'] == [] and not await right_click_unlocked(pg, '#m1', 'm1'), s)
@@ -432,22 +438,22 @@ async def main():
             check('broader rule: popup explains it and locks the switch', 'rule "localhost"' in note and await popup.locator('#mouse').is_disabled(), note)
             await popup.close(); await pg.close()
 
-            # "Unblock this page now"
+            # If the page refuses the scripts being added while it is open, the switch falls back to a reload
             await apply()
             pg = await fresh()
             tid = await tab_id(BASE)
             popup = await ctx.new_page()
-            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}')
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}'); await asyncio.sleep(0.4)
+            await sw.evaluate("(() => { globalThis.__exec = chrome.scripting.executeScript; chrome.scripting.executeScript = () => Promise.reject(new Error('refused')); return true; })()")
+            try:
+                await pg.evaluate('window.__marker = 1')
+                await popup.locator('label.row').nth(0).click()
+                fell_back = await reloaded(pg)
+            finally:
+                await sw.evaluate("(() => { chrome.scripting.executeScript = globalThis.__exec; return true; })()")
             await asyncio.sleep(0.4)
-            await popup.click('#once'); await asyncio.sleep(0.8)
-            check('"Unblock this page now" works without a reload', await right_click_unlocked(pg, '#m1', 'm1'))
-            badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
-            check('...and shows badge M (this page only)', badge == 'M', badge)
-            label = (await popup.inner_text('#once')).strip()
-            check('...and the button says "Unblocked on this page ✓"', label == 'Unblocked on this page ✓', label)
-            await pg.reload(); await asyncio.sleep(0.5)
-            badge = await sw.evaluate('(id) => chrome.action.getBadgeText({ tabId: id })', tid)
-            check('...and it is gone after a reload (nothing was saved)', badge == '' and not await right_click_unlocked(pg, '#m1', 'm1'), badge)
+            check('page refuses the live start -> the tab reloads instead, and right-click works after it',
+                  fell_back and await right_click_unlocked(pg, '#m1', 'm1'))
             await popup.close(); await pg.close()
 
             # A switch that fails shows a red error box, and it stays after the popup redraws itself
@@ -462,9 +468,23 @@ async def main():
             is_error = await popup.evaluate("document.querySelector('#hint').classList.contains('error')")
             check('a failed switch shows an error box with the reason', is_error and 'simulated failure' in hint, hint)
             check('...and the switch shows the real state (still off)', not await popup.is_checked('#mouse'))
-            await popup.click('#once'); await asyncio.sleep(0.8)  # the next action replaces the message
+            await popup.click('#mouseRow'); await asyncio.sleep(0.8)  # the next action replaces the message
             hint2 = await popup.inner_text('#hint')
             check('...the next action replaces it (here: another simulated failure)', 'simulated failure' in hint2 and hint2.count("Couldn't") == 1, hint2)
+            await popup.close(); await pg.close()
+
+            # Icons in the switch boxes, and the copy button next to the site name
+            await apply()
+            pg = await fresh()
+            tid = await tab_id(BASE)
+            popup = await ctx.new_page()
+            await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html?tabId={tid}'); await asyncio.sleep(0.4)
+            icons = await popup.evaluate("[...document.querySelectorAll('.row .row-icon')].length")
+            check('each switch box has its icon (mouse, window)', icons == 2, icons)
+            check('there is no "Unblock this page now" button any more', await popup.locator('#once').count() == 0)
+            await popup.click('#copyHost'); await asyncio.sleep(0.3)
+            copied = await sw.evaluate('readClipboardText()')
+            check('the copy button next to the site copies the site name', copied == 'localhost', copied)
             await popup.close(); await pg.close()
 
             # A page TabShift can't run on (a browser page) explains why; a normal website shows no such text
@@ -475,6 +495,7 @@ async def main():
             hint = await popup.inner_text('#hint')
             check("browser page -> the popup explains that browsers don't let extensions run there",
                   "Browsers don't let extensions work on their own pages" in hint and await popup.is_disabled('#mouse'), hint)
+            check('...and there is no copy button for the site name there', await popup.is_hidden('#copyHost'))
             await popup.close(); await vp.close()
             pg = await fresh(); tid = await tab_id(BASE)
             popup = await ctx.new_page()
@@ -482,18 +503,18 @@ async def main():
             check('...and a normal website shows no such text', "Browsers don't let" not in await popup.inner_text('main'))
             await popup.close(); await pg.close()
 
-            # themes: clicking the logo goes gold -> pink -> neon -> gold, and the choice is saved
+            # themes: clicking the logo goes gold -> pink -> neon -> matcha -> mono -> gold, and the choice is saved
             await sw.evaluate("chrome.storage.local.remove('theme')")
             popup = await ctx.new_page()
             await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html'); await asyncio.sleep(0.4)
             seen = [(await popup.evaluate('document.documentElement.dataset.theme'),
                      await popup.evaluate('getComputedStyle(document.body).backgroundColor'))]
-            for _ in range(3):
+            for _ in range(5):
                 await popup.click('#theme'); await asyncio.sleep(0.2)
                 seen.append((await popup.evaluate('document.documentElement.dataset.theme'),
                              await popup.evaluate('getComputedStyle(document.body).backgroundColor')))
-            check('clicking the logo switches gold -> pink -> neon -> gold (gold is the default)',
-                  [x for x, _ in seen] == ['gold', 'pink', 'neon', 'gold'] and len({bg for _, bg in seen}) == 3, seen)
+            check('clicking the logo switches gold -> pink -> neon -> matcha -> mono -> gold (gold is the default)',
+                  [x for x, _ in seen] == ['gold', 'pink', 'neon', 'matcha', 'mono', 'gold'] and len({bg for _, bg in seen}) == 5, seen)
             await popup.click('#theme'); await asyncio.sleep(0.2)
             await popup.close()
             popup = await ctx.new_page()
@@ -505,9 +526,9 @@ async def main():
             # The browser-start handler. This test browser does not fire runtime.onStartup when it is
             # relaunched, so the handler is called directly; the real event needs a manual check.
             picks = await sw.evaluate('''async () => { const seen = [];
-                for (let i = 0; i < 30; i++) { await pickRandomTheme(); seen.push((await chrome.storage.local.get('theme')).theme); }
+                for (let i = 0; i < 60; i++) { await pickRandomTheme(); seen.push((await chrome.storage.local.get('theme')).theme); }
                 return seen; }''')
-            check('browser start-up picks gold, pink or neon at random', set(picks) == {'gold', 'pink', 'neon'}, picks)
+            check('browser start-up picks any of the 5 themes at random', set(picks) == {'gold', 'pink', 'neon', 'matcha', 'mono'}, picks)
             await sw.evaluate("chrome.storage.local.remove('theme')")
 
         if want(6):
@@ -569,7 +590,7 @@ async def main():
                 await buildMenus(); chrome.contextMenus.create = create; return made; }""")
             force = next((m for m in created if m['id'] == 'force-paste'), None)
             check('menu has "Force Paste" in the page right-click menu and inside text boxes', bool(force) and force['title'] == 'Force Paste' and force['contexts'] == ['editable', 'page'], force)
-            check('no "Unblock" item in any right-click menu (it is in the popup only)', not any('nblock' in m.get('title', '') for m in created), [m.get('title') for m in created])
+            check('no "Unblock" item in any right-click menu (the feature was removed)', not any('nblock' in m.get('title', '') for m in created), [m.get('title') for m in created])
             check('menu no longer has "Simulate a click"', not any('imulate' in m.get('title', '') or 'simulate' in m['id'] for m in created), [m['id'] for m in created])
 
         if want(8):
@@ -584,12 +605,14 @@ async def main():
             await popup.locator('label.row').nth(0).click(); await asyncio.sleep(1.2)
             dot = await popup.get_attribute('#dot', 'class')
             icon = await sw.evaluate('(id) => (globalThis.__lastIcon || {})[id] || null', tid)
-            check('auto-reload off: popup status and toolbar icon update immediately, tab is not reloaded',
-                  dot == 'dot yellow' and icon == 'icons/status-yellow-16.png' and await pg.evaluate('window.__marker') == 1, (dot, icon))
-            check('auto-reload off: the page keeps its old behaviour until reloaded (scripts load at page start)',
-                  not await right_click_unlocked(pg, '#m1', 'm1'))
+            check('auto-reload off: Mouse switch -> popup and toolbar icon update, tab not reloaded, right-click works at once',
+                  dot == 'dot yellow' and icon == 'icons/status-yellow-16.png' and await pg.evaluate('window.__marker') == 1
+                  and await right_click_unlocked(pg, '#m1', 'm1'), (dot, icon))
+            await popup.locator('label.row').nth(1).click(); await asyncio.sleep(1.2)
+            check('auto-reload off: Window switch -> tab not reloaded, and the page keeps its old behaviour (Window Controls load at page start)',
+                  await pg.evaluate('window.__marker') == 1 and await pg.evaluate(PROBE) != [])
             await pg.reload(); await asyncio.sleep(0.5)
-            check('...after a manual reload Mouse Controls are active', await right_click_unlocked(pg, '#m1', 'm1'))
+            check('...after a manual reload Window Controls are active', await pg.evaluate(PROBE) == [])
             await popup.close(); await pg.close()
 
         if want(9):

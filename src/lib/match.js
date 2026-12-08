@@ -107,21 +107,19 @@
   }
 
   /** What is active for this URL? Shared by the toolbar icon and the popup. */
-  function siteState(url, settings, onceActive) {
+  function siteState(url, settings) {
     const supported = /^https?:\/\//i.test(url || '');
     const pick = (list) => (supported ? (list || []).filter((rule) => matchesUrl(rule, url)) : []);
     const mouseRules = pick(settings.mouseHosts); // saved rules (kept)
     const windowRules = pick(settings.windowHosts);
     const mouseTemp = pick(settings.tempMouseHosts); // "until you leave this site" rules
     const windowTemp = pick(settings.tempWindowHosts);
-    const mouseOnce = supported && Boolean(onceActive);
     return {
       supported,
       host: supported ? new URL(url).hostname.toLowerCase() : '',
-      mouse: mouseRules.length > 0 || mouseTemp.length > 0 || mouseOnce,
+      mouse: mouseRules.length > 0 || mouseTemp.length > 0,
       mouseRules,
       mouseTemp,
-      mouseOnce,
       window: windowRules.length > 0 || windowTemp.length > 0,
       windowRules,
       windowTemp,

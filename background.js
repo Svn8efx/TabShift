@@ -3,8 +3,6 @@
  *
  * - Registers the content scripts ONLY for the sites you enabled (nothing is
  *   injected anywhere else) and keeps that in sync with your settings.
- * - "Unblock this page now": injects the right-click scripts into the current
- *   tab on demand.
  * - Popup switches last only while you stay on the site: when a tab moves to
  *   another site, the "until you leave this site" rules are removed again.
  * - "Force Paste" (right-click inside a text box): pastes the clipboard text
@@ -121,34 +119,6 @@ const sync = () => {
 };
 
 // ---------------------------------------------------------------------------
-// "Unblock this page now" (user action, no reload, this page only)
-// ---------------------------------------------------------------------------
-const getOnce = async () => (await chrome.storage.session.get({ onceTabs: {} })).onceTabs;
-async function setOnce(tabId, on) {
-  const onceTabs = await getOnce();
-  if (on) onceTabs[tabId] = true;
-  else delete onceTabs[tabId];
-  await chrome.storage.session.set({ onceTabs });
-}
-
-async function unblockOnce(tabId) {
-  const tab = await chrome.tabs.get(tabId);
-  if (!isWebUrl(tab.url)) return { ok: false, message: 'TabShift only works on http(s) pages.' };
-
-  const target = { tabId, allFrames: true }; // top frame + every sub-frame, cross-origin included
-  const results = await Promise.allSettled([
-    chrome.scripting.executeScript({ target, files: ['src/mouse-main.js'], world: 'MAIN' }),
-    chrome.scripting.executeScript({ target, files: ['src/lib/match.js', 'src/mouse.js'], world: 'ISOLATED' }),
-  ]);
-  if (results.every((result) => result.status === 'rejected')) {
-    return { ok: false, message: 'This page does not allow extensions to run.' };
-  }
-  await setOnce(tabId, true);
-  await refreshTab(await chrome.tabs.get(tabId));
-  return { ok: true };
-}
-
-// ---------------------------------------------------------------------------
 // Per-site switches (what the popup and the context menu do)
 // ---------------------------------------------------------------------------
 // `saved` = true keeps the site until you remove it (Options page, "always allow" menu items).
@@ -182,9 +152,25 @@ async function setSite(feature, tab, enabled, saved) {
   await chrome.storage.local.set({ [savedKey]: savedList });
   await chrome.storage.session.set({ [tempKey]: tempList });
   await sync(); // scripts must be registered BEFORE the page reloads
-  if (settings.reloadOnChange) await chrome.tabs.reload(tab.id);
 
-  return { ok: true, stillMatching: savedList.concat(tempList).filter(matches) };
+  // Mouse Controls switched ON: add them to the page that is already open, so they work at once and
+  // nothing typed on the page is lost. The rule saved above covers the next page loads. Switching OFF,
+  // Window Controls (they must be in place before the page starts), or a page that refuses: reload.
+  const live = feature === 'mouse' && enabled && (await addMouseScriptsNow(tab.id));
+  if (!live && settings.reloadOnChange) await chrome.tabs.reload(tab.id);
+
+  return { ok: true, live, stillMatching: savedList.concat(tempList).filter(matches) };
+}
+
+// Adds the Mouse Controls scripts to an already-loaded tab (every frame). True only if both parts
+// went in; mouse.js notices it was added late and also removes inline blockers already in the page.
+async function addMouseScriptsNow(tabId) {
+  const target = { tabId, allFrames: true };
+  const results = await Promise.allSettled([
+    chrome.scripting.executeScript({ target, files: ['src/mouse-main.js'], world: 'MAIN' }),
+    chrome.scripting.executeScript({ target, files: ['src/lib/match.js', 'src/mouse.js'], world: 'ISOLATED' }),
+  ]);
+  return results.every((result) => result.status === 'fulfilled');
 }
 
 // ---------------------------------------------------------------------------
@@ -199,24 +185,18 @@ const iconPaths = (color) => ({
 
 function describe(state) {
   if (!state.supported) return 'TabShift\nThis page type is not supported';
-  const describeOn = (rules, temp, once) =>
-    rules.length
-      ? `ON (rule: ${rules[0]})`
-      : temp.length
-        ? 'ON (until you leave this site)'
-        : once
-          ? 'ON (this page only)'
-          : 'OFF';
-  const mouse = describeOn(state.mouseRules, state.mouseTemp, state.mouseOnce);
-  const win = describeOn(state.windowRules, state.windowTemp, false);
+  const describeOn = (rules, temp) =>
+    rules.length ? `ON (rule: ${rules[0]})` : temp.length ? 'ON (until you leave this site)' : 'OFF';
+  const mouse = describeOn(state.mouseRules, state.mouseTemp);
+  const win = describeOn(state.windowRules, state.windowTemp);
   return `TabShift - ${state.host}\nMouse: ${mouse}\nWindow: ${win}`;
 }
 
 async function refreshTab(tab) {
   if (!tab || tab.id == null || tab.id < 0) return;
   try {
-    const [settings, once] = await Promise.all([getSettings(), getOnce()]);
-    const state = M.siteState(tab.url, settings, once[tab.id]);
+    const settings = await getSettings();
+    const state = M.siteState(tab.url, settings);
     const count = state.supported ? Number(state.mouse) + Number(state.window) : 0;
     const color = count === 0 ? 'red' : count === 1 ? 'yellow' : 'green';
 
@@ -320,11 +300,9 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url !== undefined || changeInfo.status !== undefined) trackTab(tabId, tab.url || '');
-  if (changeInfo.status === 'loading') setOnce(tabId, false).then(() => refreshTab(tab));
-  else if (changeInfo.url || changeInfo.status === 'complete') refreshTab(tab);
+  if (changeInfo.url || changeInfo.status === 'loading' || changeInfo.status === 'complete') refreshTab(tab);
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
-  setOnce(tabId, false);
   trackTab(tabId, null);
   keepLoaded(tabId, null).catch(() => {});
 });
@@ -504,11 +482,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const settings = await getSettings();
       return setSite(message.feature, tab, Boolean(message.enabled), !settings.resetOnLeave);
     }
-    if (message.cmd === 'unblock-once') return unblockOnce(message.tabId);
-    if (message.cmd === 'reload-tab') {
-      await chrome.tabs.reload(message.tabId);
-      return { ok: true };
-    }
     return { ok: false, message: 'unknown command' };
   })().then(sendResponse, (error) => sendResponse({ ok: false, message: String(error && error.message ? error.message : error) }));
 
@@ -525,7 +498,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   await refreshAll();
 });
 // Popup themes (see popup/popup.css). Each browser start picks one at random.
-const THEMES = ['gold', 'pink', 'neon'];
+const THEMES = ['gold', 'pink', 'neon', 'matcha', 'mono'];
 async function pickRandomTheme() {
   await chrome.storage.local.set({ theme: THEMES[Math.floor(Math.random() * THEMES.length)] });
 }

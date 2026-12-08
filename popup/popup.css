@@ -16,11 +16,6 @@
   --knob-off: #77736b;
   --switch-on: #d4af37;
   --knob-on: #111111;
-  --once-bg: transparent;
-  --once-text: var(--text);
-  --once-border: #d4af37;
-  --once-hover-bg: #1f1c16;
-  --once-hover-border: #e6c55a;
   color-scheme: dark;
 }
 
@@ -38,11 +33,6 @@
   --knob-off: #ffffff;
   --switch-on: #c2185b;
   --knob-on: #ffffff;
-  --once-bg: #c2185b;
-  --once-text: #ffffff;
-  --once-border: #c2185b;
-  --once-hover-bg: #ad1457;
-  --once-hover-border: #ad1457;
   color-scheme: light;
 }
 
@@ -60,12 +50,52 @@
   --knob-off: #4b5a7a;
   --switch-on: #22d3ee;
   --knob-on: #120e2a;
-  --once-bg: #1a1538;
-  --once-text: #22d3ee;
-  --once-border: #ff2e88;
-  --once-hover-bg: #241c4a;
-  --once-hover-border: #ff5ca8;
   color-scheme: dark;
+}
+
+/* Matcha & Cream */
+:root[data-theme="matcha"] {
+  --bg: #e2ddc0;
+  --surface: #ebe7cf;
+  --surface-on: #d0dbb2;
+  --border: #c7bf98;
+  --text: #2c3219;
+  --muted: #585d41;
+  --soft: #3f4529;
+  --accent: #5f7f3c;
+  --switch-off: #c6bf9b;
+  --knob-off: #ffffff;
+  --switch-on: #6b8a47;
+  --knob-on: #ffffff;
+  color-scheme: light;
+}
+
+/* Monochrome Dot-Matrix: white paper with a dot grid, black lines, red knobs */
+:root[data-theme="mono"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-on: #f1f1f1;
+  --border: #111111;
+  --text: #111111;
+  --muted: #4b4b4b;
+  --soft: #222222;
+  --accent: #111111;
+  --switch-off: #ffffff;
+  --switch-line: #111111;
+  --knob-off: #e11d2a;
+  --switch-on: #111111;
+  --knob-on: #e11d2a;
+  color-scheme: light;
+}
+
+:root[data-theme="mono"] body {
+  background-image: radial-gradient(#cfcfcf 1px, transparent 1.3px);
+  background-size: 7px 7px;
+}
+
+:root[data-theme="mono"] .row,
+:root[data-theme="mono"] .status {
+  border-width: 1.5px;
 }
 
 * {
@@ -230,9 +260,9 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   margin-top: 8px;
-  padding: 12px 14px;
+  padding: 12px 12px;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
@@ -252,13 +282,49 @@ h1 {
 
 .text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
 }
 
+/* the small mouse / window pictures at the start of each switch box */
+.row-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--soft);
+}
+
+/* copy button next to the site name */
+.copy {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.copy:hover,
+.copy.copied {
+  color: var(--accent);
+}
+
+.copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.copy[hidden] {
+  display: none;
+}
+
 .text small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .text .note {
@@ -284,6 +350,7 @@ h1 {
   height: 24px;
   border-radius: 999px;
   background: var(--switch-off);
+  box-shadow: inset 0 0 0 1.5px var(--switch-line, transparent); /* an outline, used by the mono theme */
   transition: background 0.15s ease;
 }
 
@@ -313,42 +380,10 @@ input:focus-visible + .switch {
   outline-offset: 2px;
 }
 
-/* ---- one-time button + footer ---- */
-#once {
-  width: 100%;
-  margin-top: 10px;
-  padding: 9px 12px;
-  border: 1px solid var(--once-border);
-  border-radius: 14px;
-  background: var(--once-bg);
-  color: var(--once-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-#once:hover:not(:disabled) {
-  background: var(--once-hover-bg);
-  border-color: var(--once-hover-border);
-}
-
-#once:focus-visible,
+/* ---- footer ---- */
 footer a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-#once:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* after "Unblock this page now": a clear "done" state instead of a dimmed button */
-#once.done:disabled {
-  opacity: 1;
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
 }
 
 footer {

@@ -44,6 +44,7 @@ Take back control of everyday browser interactions.
 - Restore copy, cut and paste interactions.
 - Handle common website scripts that block mouse and keyboard events.
 - Work around certain CSS restrictions that prevent selection.
+- Switching Mouse Controls on in the popup works straight away, without reloading the page, so nothing you typed is lost. (Switching them off, and Window Controls, reload the page.)
 - **Force Paste** — right-click a text box (or the page) and choose Force Paste to paste into the box, even where the site blocks it.
 
 ### Window Controls
@@ -66,9 +67,9 @@ Not every website needs the same settings.
 - Popup switches turn off again when you move to another site. Want a site to stay on? Save it in the options.
 - Manage which websites TabShift applies to.
 - Configure site-specific Window Controls policies.
-- Use a one-time unblock action when you need it. The button confirms it with "Unblocked on this page ✓".
 - If a switch can't be changed, the popup shows a short error with what went wrong. On pages where TabShift can't run, it explains why.
-- Three popup themes, Gold, Pink and Neon: click the logo to switch. Each time the browser starts, one is picked at random.
+- Copy the site name with one click (the small icon next to it in the popup).
+- Five popup themes, Gold, Pink, Neon, Matcha & Cream and Mono Dot-Matrix: click the logo to switch. Each time the browser starts, one is picked at random.
 
 ---
 
@@ -247,7 +248,7 @@ The project includes static checks and automated Chromium testing.
 | Test | Result |
 |---|---:|
 | Static checks | 34 passed |
-| Chromium test cases | 140 passed |
+| Chromium test cases | 142 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 

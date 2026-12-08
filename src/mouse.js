@@ -1,6 +1,6 @@
 /**
- * mouse.js  (isolated world; document_start on sites you enabled, or injected
- * on demand into the current page with "Unblock this page now")
+ * mouse.js  (isolated world; document_start on sites you enabled, or added to the
+ * page that is already open when you switch Mouse Controls on in the popup)
  *
  * Defeats the usual "restricted page" tricks:
  *   events      contextmenu / copy / cut / paste / selectstart blockers, inline
@@ -10,7 +10,7 @@
  *   overlays    invisible elements laid over an image / text / canvas
  *   CSS         user-select: none, pointer-events: none on images
  *               (injected inside an @layer so it also beats !important rules)
- *   late use    when injected into an already-loaded page, inline handlers are
+ *   late start  when added to an already-loaded page, inline handlers are
  *               stripped and watched for
  *
  * mouse-main.js (page world) handles what only the page's own JS can touch.
@@ -242,7 +242,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // 6. Late injection: strip inline blockers that already exist, and new ones
+  // 6. Added to an already-loaded page: strip inline blockers that already exist, and new ones
   // -------------------------------------------------------------------------
   if (lateInjection) {
     const ATTRS = ['oncontextmenu', 'oncopy', 'oncut', 'onpaste', 'onselectstart', 'onbeforecopy', 'onbeforecut', 'onbeforepaste'];
