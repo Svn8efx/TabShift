@@ -389,13 +389,15 @@ footer a:focus-visible {
 footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  justify-content: center; /* the three links sit in the middle under the switches */
+  gap: 4px 18px;
   margin-top: 14px;
   font-size: 12px;
 }
 
 footer a {
   color: var(--soft);
+  font-weight: 600;
   text-decoration: none;
 }
 
