@@ -19,58 +19,6 @@
   color-scheme: dark;
 }
 
-/* Pinkish Love */
-:root[data-theme="pink"] {
-  --bg: #f7a8c4;
-  --surface: #f9c0d4;
-  --surface-on: #f190b4;
-  --border: #e87aa3;
-  --text: #3d0a24;
-  --muted: #7a2a50;
-  --soft: #5a1838;
-  --accent: #c2185b;
-  --switch-off: #ec8fb3;
-  --knob-off: #ffffff;
-  --switch-on: #c2185b;
-  --knob-on: #ffffff;
-  color-scheme: light;
-}
-
-/* Neon Anime HUD */
-:root[data-theme="neon"] {
-  --bg: #120e2a;
-  --surface: #1a1538;
-  --surface-on: #1c2d52;
-  --border: rgba(34, 211, 238, 0.55);
-  --text: #e0f7ff;
-  --muted: #8fa3c7;
-  --soft: #c4d4f0;
-  --accent: #ff2e88;
-  --switch-off: #2a2350;
-  --knob-off: #4b5a7a;
-  --switch-on: #22d3ee;
-  --knob-on: #120e2a;
-  color-scheme: dark;
-}
-
-/* Matcha & Cream */
-:root[data-theme="matcha"] {
-  --bg: #e2ddc0;
-  --surface: #ebe7cf;
-  --surface-on: #d0dbb2;
-  --border: #c7bf98;
-  --text: #2c3219;
-  --muted: #585d41;
-  --soft: #3f4529;
-  --accent: #5f7f3c;
-  --switch-off: #c6bf9b;
-  --knob-off: #ffffff;
-  --switch-on: #6b8a47;
-  --knob-on: #ffffff;
-  color-scheme: light;
-}
-
-/* Monochrome Dot-Matrix: white paper with a dot grid, black lines, red knobs */
 :root[data-theme="mono"] {
   --bg: #ffffff;
   --surface: #ffffff;
@@ -403,7 +351,7 @@ footer a {
   padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
 }
 
 footer a:hover {

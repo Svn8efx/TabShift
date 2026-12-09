@@ -1,0 +1,124 @@
+/* The page shown once after install. It keeps the gold palette whatever popup theme is in use,
+   so it does not change under people while they are reading it. */
+@font-face {
+  font-family: 'Lora';
+  src: url('../popup/fonts/Lora-Italic.ttf') format('truetype');
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --bg: #111111;
+  --surface: #18181b;
+  --surface-on: #2a2416;
+  --border: #3a3226;
+  --text: #ffffff;
+  --muted: #a8a29e;
+  --soft: #d6d3d1;
+  --accent: #d4af37;
+  --green: #22c55e;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.wrap { max-width: 820px; margin: 0 auto; padding: 44px 32px 36px; }
+
+header { display: flex; align-items: center; gap: 14px; }
+
+h1 { margin: 0; font-size: 30px; letter-spacing: -0.3px; }
+
+.tagline { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+
+.rule { height: 3px; width: 78px; background: var(--accent); border-radius: 2px; margin: 20px 0 26px; }
+
+h2 { font-size: 21px; margin: 0 0 6px; }
+
+h2 em { font-family: 'Lora', Georgia, serif; font-style: italic; color: var(--accent); }
+
+.lede { color: var(--soft); font-size: 14px; margin: 0 0 26px; line-height: 1.55; }
+
+.cols { display: grid; grid-template-columns: 1fr 340px; gap: 30px; align-items: start; }
+
+/* the three steps */
+ol { margin: 0; padding-left: 0; list-style: none; counter-reset: step; }
+
+ol li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 38px;
+  margin-bottom: 18px;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+ol li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-on);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+ol li b { color: var(--text); font-weight: 600; }
+
+/* a drawing of the toolbar, not a screenshot, so it does not go stale when the browser changes */
+.shot { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+
+.bar { display: flex; align-items: center; gap: 8px; background: #1f1f23; border-radius: 9px; padding: 7px 9px; }
+
+.url { flex: 1; height: 22px; border-radius: 999px; background: #2a2a2e; }
+
+.ico { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+
+.ico.hl { background: var(--surface-on); color: var(--accent); outline: 2px solid var(--accent); }
+
+.avatar { width: 20px; height: 20px; border-radius: 50%; background: #3f3f46; }
+
+.menu { width: 250px; margin: 10px 0 0 auto; background: #1f1f23; border: 1px solid var(--border); border-radius: 11px; padding: 9px; }
+
+.menu h3 { margin: 2px 4px 9px; font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+
+.item { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 8px; font-size: 13px; color: var(--soft); }
+
+.item.on { background: var(--surface-on); color: var(--text); font-weight: 600; }
+
+.item .dot { width: 17px; height: 17px; border-radius: 5px; background: #3f3f46; flex: none; }
+
+.item .pin { margin-left: auto; color: #6b6b73; }
+
+.item.on .pin { color: var(--accent); }
+
+.cap { margin: 11px 2px 0; font-size: 12px; color: var(--muted); }
+
+.cap b, .note .ok { color: var(--accent); }
+
+.note {
+  margin-top: 26px;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.note .ok { color: var(--green); font-weight: 700; margin-right: 6px; }

@@ -69,7 +69,7 @@ Not every website needs the same settings.
 - Configure site-specific Window Controls policies.
 - If a switch can't be changed, the popup shows a short error with what went wrong. On pages where TabShift can't run, it explains why.
 - Copy the site name with one click (the small icon next to it in the popup).
-- Five popup themes, Gold, Pink, Neon, Matcha & Cream and Mono Dot-Matrix: click the logo to switch. Each time the browser starts, one is picked at random.
+- Two popup themes, Mono Dot-Matrix (the default) and Gold: click the logo to switch. Your choice is saved and stays until you change it again.
 
 ---
 
@@ -191,6 +191,10 @@ tabshift/
 │   ├── clipboard.html
 │   └── clipboard.js
 │
+├── welcome/            (shown once after install: how to pin TabShift)
+│   ├── welcome.html
+│   └── welcome.css
+│
 ├── src/
 │   ├── mouse.js
 │   ├── mouse-main.js
@@ -248,8 +252,8 @@ The project includes static checks and automated Chromium testing.
 
 | Test | Result |
 |---|---:|
-| Static checks | 34 passed |
-| Chromium test cases | 152 passed |
+| Static checks | 35 passed |
+| Chromium test cases | 161 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 

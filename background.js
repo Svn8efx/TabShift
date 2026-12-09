@@ -527,21 +527,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
-chrome.runtime.onInstalled.addListener(async () => {
+// The welcome page: opened once, in a new tab, right after TabShift is installed, and only if
+// the toolbar icon is not pinned yet. The flag means a second install event (or reloading the
+// unpacked folder while working on TabShift) never opens it again.
+async function openWelcomeOnce() {
+  const { welcomeShown } = await chrome.storage.local.get({ welcomeShown: false });
+  if (welcomeShown) return;
+  await chrome.storage.local.set({ welcomeShown: true });
+  const pinned = await chrome.action.getUserSettings().then((s) => s.isOnToolbar).catch(() => false);
+  if (pinned) return;
+  await chrome.tabs.create({ url: chrome.runtime.getURL('welcome/welcome.html') });
+}
+
+chrome.runtime.onInstalled.addListener(async (details) => {
   await buildMenus();
   await rememberAllTabs();
   await sync();
   await refreshAll();
+  if (details && details.reason === 'install') await openWelcomeOnce();
 });
-// Popup themes (see popup/popup.css). Each browser start picks one at random.
-const THEMES = ['gold', 'pink', 'neon', 'matcha', 'mono'];
-async function pickRandomTheme() {
-  await chrome.storage.local.set({ theme: THEMES[Math.floor(Math.random() * THEMES.length)] });
-}
-
 chrome.runtime.onStartup.addListener(async () => {
   await rememberAllTabs();
   await sync();
   await refreshAll();
-  await pickRandomTheme();
 });

@@ -78,7 +78,7 @@ for src in ('src/mouse.js', 'src/mouse-main.js', 'src/window-active.js', 'src/wi
 m = re.search(r"url: '(offscreen/[^']+)'", background)
 check('Force Paste: the offscreen page background.js opens exists', bool(m) and os.path.isfile(path(m.group(1))), m and m.group(1))
 
-for page in ('popup/popup.html', 'options/options.html', 'offscreen/clipboard.html'):
+for page in ('popup/popup.html', 'options/options.html', 'offscreen/clipboard.html', 'welcome/welcome.html'):
     html = read(page)
     refs = re.findall(r'(?:src|href)="(\.\./[^"#]+|[a-zA-Z0-9_./-]+\.(?:css|js|svg|png))"', html)
     bad = [r for r in refs if not os.path.isfile(path(os.path.dirname(page), r))]
@@ -149,7 +149,7 @@ check('no network request APIs (fetch, XHR, WebSocket, beacon) in the extension 
 fonts = all_files('popup', exts='.ttf')
 check(f'every bundled font ({len(fonts)}) has its licence file (OFL.txt) next to it',
       all(os.path.exists(os.path.join(os.path.dirname(f), 'OFL.txt')) for f in fonts), [os.path.relpath(f, ROOT) for f in fonts])
-check('no remotely hosted scripts in the HTML pages', not re.search(r'<script[^>]+src="https?:', read('popup/popup.html') + read('options/options.html')))
+check('no remotely hosted scripts in the HTML pages', not re.search(r'<script[^>]+src="https?:', read('popup/popup.html') + read('options/options.html') + read('welcome/welcome.html')))
 
 # ---------------------------------------------------------------- README
 print('\n[readme]')

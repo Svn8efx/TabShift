@@ -245,7 +245,7 @@ async def main():
             check('popup title and header say TabShift', info['title'] == 'TabShift' and info['h1'] == 'TabShift', info)
             check('popup shows the tagline "Your browser. Your controls."', info['tagline'] == 'Your browser. Your controls.', info['tagline'])
             check('popup logo image loads', info['logoLoaded'])
-            check('popup background is #111111 and text is white (default gold theme)', info['bg'] == 'rgb(17, 17, 17)' and info['color'] == 'rgb(255, 255, 255)', (info['bg'], info['color']))
+            check('popup background is white and text is #111111 (default mono theme)', info['bg'] == 'rgb(255, 255, 255)' and info['color'] == 'rgb(17, 17, 17)', (info['bg'], info['color']))
             check('popup switches are "Mouse Controls" and "Window Controls"', info['labels'] == ['Mouse Controls', 'Window Controls'], info['labels'])
             check('no "UnlockTab" anywhere in the popup text', 'unlocktab' not in info['text'].lower())
             font = await popup.evaluate("""async () => { await document.fonts.ready;
@@ -258,6 +258,49 @@ async def main():
             await opt.goto(f'chrome-extension://{ext_id}/options/options.html')
             check('options page is branded TabShift (no old name)', await opt.title() == 'TabShift options' and 'unlocktab' not in (await opt.inner_text('body')).lower())
             await opt.close()
+
+            # the welcome page, shown once after install
+            wel = await ctx.new_page()
+            await wel.goto(f'chrome-extension://{ext_id}/welcome/welcome.html')
+            w = await wel.evaluate("""() => ({ title: document.title, h1: document.querySelector('h1').textContent,
+                         images: [...document.images].every((i) => i.complete && i.naturalWidth > 0),
+                         text: document.body.innerText }); """)
+            check('welcome page is branded TabShift (no old name)',
+                  w['title'] == 'Welcome to TabShift' and w['h1'] == 'TabShift is installed' and 'unlocktab' not in w['text'].lower(), w['title'])
+            check('welcome page explains how to pin TabShift',
+                  'pin' in w['text'].lower() and 'puzzle piece' in w['text'].lower(), w['text'][:80])
+            check('welcome page images load', w['images'])
+            await wel.close()
+
+            # ...and it is opened once, only after a real install, and only when TabShift is not pinned.
+            # Loading the unpacked folder at the start of this run is a real install, so the tab is already there.
+            from_install = [pg for pg in ctx.pages if pg.url.endswith('welcome/welcome.html')]
+            check('installing TabShift opens the welcome page in a tab', len(from_install) == 1,
+                  [pg.url for pg in ctx.pages])
+            for pg in from_install:
+                await pg.close()
+            await sw.evaluate("chrome.storage.local.remove('welcomeShown')")
+            await sw.evaluate('openWelcomeOnce()')
+            await asyncio.sleep(0.6)
+            opened = [pg for pg in ctx.pages if pg.url.endswith('welcome/welcome.html')]
+            flag = await sw.evaluate("chrome.storage.local.get('welcomeShown')")
+            check('not pinned and not shown before -> the welcome page opens in a new tab, and is marked as shown',
+                  len(opened) == 1 and flag.get('welcomeShown') is True, (len(opened), flag))
+            for pg in opened:
+                await pg.close()
+            await sw.evaluate('openWelcomeOnce()')
+            await asyncio.sleep(0.6)
+            check('it never opens a second time (reloading the unpacked folder does not reopen it)',
+                  not [pg for pg in ctx.pages if pg.url.endswith('welcome/welcome.html')])
+            await sw.evaluate("chrome.storage.local.remove('welcomeShown')")
+            await sw.evaluate("(() => { globalThis.__realGetUserSettings = chrome.action.getUserSettings;"
+                              " chrome.action.getUserSettings = async () => ({ isOnToolbar: true }); return true; })")
+            await sw.evaluate('openWelcomeOnce()')
+            await asyncio.sleep(0.6)
+            check('TabShift already pinned -> the welcome page is not opened at all',
+                  not [pg for pg in ctx.pages if pg.url.endswith('welcome/welcome.html')])
+            await sw.evaluate("(() => { chrome.action.getUserSettings = globalThis.__realGetUserSettings; return true; })")
+            await sw.evaluate("chrome.storage.local.remove('welcomeShown')")
 
         if want(1):
             # ---------------------------------------------------------------- 1. nothing is injected by default
@@ -503,32 +546,34 @@ async def main():
             check('...and a normal website shows no such text', "Browsers don't let" not in await popup.inner_text('main'))
             await popup.close(); await pg.close()
 
-            # themes: clicking the logo goes gold -> pink -> neon -> matcha -> mono -> gold, and the choice is saved
+            # themes: clicking the logo goes mono -> gold -> mono, and the choice is saved
             await sw.evaluate("chrome.storage.local.remove('theme')")
             popup = await ctx.new_page()
             await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html'); await asyncio.sleep(0.4)
             seen = [(await popup.evaluate('document.documentElement.dataset.theme'),
                      await popup.evaluate('getComputedStyle(document.body).backgroundColor'))]
-            for _ in range(5):
+            for _ in range(2):
                 await popup.click('#theme'); await asyncio.sleep(0.2)
                 seen.append((await popup.evaluate('document.documentElement.dataset.theme'),
                              await popup.evaluate('getComputedStyle(document.body).backgroundColor')))
-            check('clicking the logo switches gold -> pink -> neon -> matcha -> mono -> gold (gold is the default)',
-                  [x for x, _ in seen] == ['gold', 'pink', 'neon', 'matcha', 'mono', 'gold'] and len({bg for _, bg in seen}) == 5, seen)
+            check('clicking the logo switches mono -> gold -> mono (mono is the default)',
+                  [x for x, _ in seen] == ['mono', 'gold', 'mono'] and len({bg for _, bg in seen}) == 2, seen)
+            check('only two themes are shipped', await popup.evaluate('THEMES') == ['mono', 'gold'],
+                  await popup.evaluate('THEMES'))
             await popup.click('#theme'); await asyncio.sleep(0.2)
             await popup.close()
             popup = await ctx.new_page()
             await popup.goto(f'chrome-extension://{ext_id}/popup/popup.html'); await asyncio.sleep(0.4)
             saved = await sw.evaluate('chrome.storage.local.get("theme")')
             check('the chosen theme is remembered when the popup opens again',
-                  saved.get('theme') == 'pink' and await popup.evaluate('document.documentElement.dataset.theme') == 'pink', saved)
+                  saved.get('theme') == 'gold' and await popup.evaluate('document.documentElement.dataset.theme') == 'gold', saved)
             await popup.close()
-            # The browser-start handler. This test browser does not fire runtime.onStartup when it is
-            # relaunched, so the handler is called directly; the real event needs a manual check.
-            picks = await sw.evaluate('''async () => { const seen = [];
-                for (let i = 0; i < 60; i++) { await pickRandomTheme(); seen.push((await chrome.storage.local.get('theme')).theme); }
-                return seen; }''')
-            check('browser start-up picks any of the 5 themes at random', set(picks) == {'gold', 'pink', 'neon', 'matcha', 'mono'}, picks)
+            # Nothing picks a theme for the user any more: the saved choice has to survive a browser start.
+            check('the service worker has no random-theme picker left',
+                  await sw.evaluate("typeof pickRandomTheme === 'undefined'"))
+            kept = await sw.evaluate('''async () => { await rememberAllTabs(); await sync(); await refreshAll();
+                return (await chrome.storage.local.get('theme')).theme; }''')
+            check('a browser start leaves the chosen theme alone', kept == 'gold', kept)
             await sw.evaluate("chrome.storage.local.remove('theme')")
 
         if want(6):
