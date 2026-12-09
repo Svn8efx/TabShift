@@ -109,6 +109,22 @@ async function syncScripts() {
   if (created.length) await chrome.scripting.registerContentScripts(created);
   if (changed.length) await chrome.scripting.updateContentScripts(changed);
   if (stale.length) await chrome.scripting.unregisterContentScripts({ ids: stale });
+  await updateForcePasteMenu(settings);
+}
+
+// Force Paste appears in the right-click menu only on sites where Mouse Controls are on (saved or
+// "until you leave this site" rules): that is where a site blocks pasting and the user took control.
+// Elsewhere it is hidden. Chrome's documentUrlPatterns cannot exclude, so a "*.example.com" rule also
+// shows it on example.com itself.
+async function updateForcePasteMenu(settings) {
+  const rules = settings.mouseHosts.concat(settings.tempMouseHosts);
+  const patterns = [...new Set(rules.flatMap((rule) => (M.toMatchPatterns(rule) || { matches: [] }).matches))];
+  const props = patterns.length ? { visible: true, documentUrlPatterns: patterns } : { visible: false };
+  try {
+    await chrome.contextMenus.update('force-paste', props);
+  } catch (error) {
+    // the menu is not built yet (first start): buildMenus() runs, then sync() calls this again
+  }
 }
 
 // Never run two syncs at once.
@@ -436,7 +452,7 @@ function buildMenus() {
       add({ id: 'window-add', title: 'Always active: keep this hostname active', contexts: action });
       add({ id: 'window-remove', title: 'Always active: stop keeping this hostname active', contexts: action });
       add({ id: 'sep-1', type: 'separator', contexts: action });
-      add({ id: 'force-paste', title: 'Force Paste', contexts: ['editable', 'page'] });
+      add({ id: 'force-paste', title: 'Force Paste', contexts: ['editable', 'page'], visible: false }); // shown per site by sync()
       add({ id: 'sep-2', type: 'separator', contexts: action });
       add({ id: 'test-mouse', title: 'Test right-click', contexts: action });
       add({ id: 'test-window', title: 'Test always-active', contexts: action });

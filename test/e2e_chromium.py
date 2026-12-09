@@ -592,6 +592,40 @@ async def main():
             check('menu has "Force Paste" in the page right-click menu and inside text boxes', bool(force) and force['title'] == 'Force Paste' and force['contexts'] == ['editable', 'page'], force)
             check('no "Unblock" item in any right-click menu (the feature was removed)', not any('nblock' in m.get('title', '') for m in created), [m.get('title') for m in created])
             check('menu no longer has "Simulate a click"', not any('imulate' in m.get('title', '') or 'simulate' in m['id'] for m in created), [m['id'] for m in created])
+            check('"Force Paste" starts hidden (it is shown per site)', bool(force) and force.get('visible') is False, force)
+
+            # Force Paste is shown only on sites where Mouse Controls are on (saved or temporary rules)
+            await sw.evaluate("""(() => { self.__fp = []; self.__fpUpdate = chrome.contextMenus.update;
+                chrome.contextMenus.update = (...args) => { if (args[0] === 'force-paste') self.__fp.push(args[1]);
+                    return self.__fpUpdate.apply(chrome.contextMenus, args); }; return true; })()""")
+
+            async def force_menu():
+                await sw.evaluate('sync()')
+                await asyncio.sleep(0.2)
+                return await sw.evaluate('self.__fp[self.__fp.length - 1] || null')
+
+            await apply()
+            fp = await force_menu()
+            check('no Mouse Controls anywhere -> Force Paste hidden on every page', fp == {'visible': False}, fp)
+            await apply(mouseHosts=['localhost'])
+            fp = await force_menu()
+            check('Mouse Controls saved for a site -> Force Paste shown only on that site',
+                  bool(fp) and fp.get('visible') is True and '*://localhost/*' in fp.get('documentUrlPatterns', []), fp)
+            await apply(windowHosts=['localhost'])
+            fp = await force_menu()
+            check('only Window Controls on a site -> Force Paste stays hidden', fp == {'visible': False}, fp)
+            await apply()
+            pg = await fresh()
+            tab = {'id': await tab_id(BASE), 'url': BASE}
+            await sw.evaluate('(t) => setSite("mouse", t, true, false)', tab); await asyncio.sleep(0.8)
+            fp = await force_menu()
+            check('Mouse Controls "until you leave this site" -> Force Paste shown on that site',
+                  bool(fp) and fp.get('visible') is True and '*://localhost/*' in fp.get('documentUrlPatterns', []), fp)
+            await pg.close()
+            await apply()
+            fp = await force_menu()
+            check('Mouse Controls switched off again -> Force Paste hidden again', fp == {'visible': False}, fp)
+            await sw.evaluate('(() => { chrome.contextMenus.update = self.__fpUpdate; return true; })()')
 
         if want(8):
             # ---------------------------------------------------------------- 8. live vs reload

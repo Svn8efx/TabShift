@@ -45,7 +45,7 @@ Take back control of everyday browser interactions.
 - Handle common website scripts that block mouse and keyboard events.
 - Work around certain CSS restrictions that prevent selection.
 - Switching Mouse Controls on in the popup works straight away, without reloading the page, so nothing you typed is lost. (Switching them off, and Window Controls, reload the page.)
-- **Force Paste** — right-click a text box (or the page) and choose Force Paste to paste into the box, even where the site blocks it.
+- **Force Paste** — on sites where Mouse Controls are on, right-click a text box (or the page) and choose Force Paste to paste into the box, even where the site blocks it. On other sites it stays out of your right-click menu.
 
 ### Window Controls
 
@@ -249,7 +249,7 @@ The project includes static checks and automated Chromium testing.
 | Test | Result |
 |---|---:|
 | Static checks | 34 passed |
-| Chromium test cases | 146 passed |
+| Chromium test cases | 152 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 
