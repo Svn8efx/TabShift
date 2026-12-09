@@ -390,20 +390,25 @@ footer {
   display: flex;
   flex-wrap: wrap;
   justify-content: center; /* the three links sit in the middle under the switches */
-  gap: 4px 18px;
+  gap: 6px 7px;
   margin-top: 14px;
-  font-size: 12px;
+  font-size: 11px; /* 11px keeps the three bubbles on one row at the popup's width */
 }
 
+/* each link is a small bubble, tinted with the theme accent */
 footer a {
   color: var(--soft);
   font-weight: 600;
   text-decoration: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 footer a:hover {
   color: var(--accent);
-  text-decoration: underline;
+  border-color: var(--accent);
 }
 
 .hint {

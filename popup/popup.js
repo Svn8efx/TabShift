@@ -87,7 +87,7 @@ async function render() {
   const describeRules = (rules, temp) => {
     if (rules.length) {
       if (exactRule(rules, state.host)) return { text: 'Always on for this site.', locked: false };
-      return { text: `On because of the rule "${rules[0]}". Edit it in Options.`, locked: true };
+      return { text: `On because of the rule "${rules[0]}". Edit it in Settings.`, locked: true };
     }
     if (temp.length) return { text: 'On until you leave this site.', locked: false };
     return { text: '', locked: false };
