@@ -218,6 +218,7 @@ tabshift/
 
 - **Mouse Controls can confuse web apps** that handle copy, paste, selection or right-click themselves (Google Docs, Sheets, Notion, rich-text editors). Switch it on only where you need it.
 - **Window Controls change what the page can see in the browser.** They can't hide anything from your operating system or a website's servers, and the browser still slows down background tabs.
+- **Switching Mouse Controls on without a reload reaches the whole page**, including boxes embedded from other sites (for example a payment or sign-in box inside the page). After the next reload, only frames of the site you switched on are affected.
 - **"Don't unload this tab" is a request, not a guarantee.** With Window Controls on, TabShift asks Chrome not to discard the tab *automatically*. It does not stop Chrome from freezing a long-hidden tab or slowing its timers, you can still unload it yourself, and it is not yet verified that Memory Saver (or Edge's sleeping tabs / Brave) always respects it. TabShift switches back only the tabs it changed itself. If you remove the extension, tabs that were open may keep the setting until you close them.
 - TabShift doesn't run on `chrome://` pages, the Chrome Web Store or Chrome's PDF viewer.
 - Please don't use it to get around proctored exams or monitoring you agreed to follow.
@@ -235,7 +236,7 @@ Your browser settings should stay yours.
 
 TabShift requests broad website access so it can apply its controls to websites you choose. Its scripts are registered for enabled sites rather than intentionally running on every website.
 
-**About the clipboard:** Force Paste needs Chrome's clipboard permission, so Chrome shows the warning "Read data you copy and paste" when you install or update TabShift. The clipboard is read only at the moment you choose Force Paste. The text goes straight into the selected text box and is never stored or sent anywhere.
+**About the clipboard:** Force Paste needs Chrome's clipboard permission, so Chrome shows the warning "Read data you copy and paste" when you install or update TabShift. The clipboard is read only at the moment you choose Force Paste, and only if the selected text box is one you can actually see (a page can't make TabShift paste into a hidden or off-screen box). The text goes straight into that text box and is never stored or sent anywhere.
 
 Which site each open tab is on is remembered in memory only (so TabShift can turn things off when you leave a site) and is cleared when you close the browser.
 
@@ -248,7 +249,7 @@ The project includes static checks and automated Chromium testing.
 | Test | Result |
 |---|---:|
 | Static checks | 34 passed |
-| Chromium test cases | 142 passed |
+| Chromium test cases | 146 passed |
 | Failed tests | 0 |
 | Skipped tests | 1 |
 

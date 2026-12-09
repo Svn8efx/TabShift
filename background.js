@@ -389,13 +389,33 @@ function insertTextIntoFocusedField(text) {
   return { ok: false, message: 'Click inside a text box first.' };
 }
 
+// Runs inside the page, before the clipboard is read: is the selected box a real text box the user
+// can SEE? A page can keep a hidden or off-screen box selected; pasting there would hand it the
+// clipboard (for example a copied password). Must stay self-contained (it is serialised into the page).
+function focusedFieldIsVisible() {
+  let el = document.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+  if (!el || el === document.body || el === document.documentElement) return false;
+  const notText = ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'];
+  const editable =
+    el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !notText.includes(el.type)) || el.isContentEditable;
+  if (!editable) return false;
+  if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+  const box = el.getBoundingClientRect();
+  const onScreen = box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+  return box.width >= 8 && box.height >= 8 && onScreen;
+}
+
 async function forcePaste(tab, frameId) {
   if (!tab || !isWebUrl(tab.url)) return { ok: false, message: 'TabShift only works on http(s) pages.' };
+  const target = { tabId: tab.id, frameIds: [frameId || 0] };
+  const [check] = await chrome.scripting.executeScript({ target, func: focusedFieldIsVisible });
+  if (!check || check.result !== true) return { ok: false, message: 'Click inside a text box first.' };
   const text = await readClipboardText();
   if (!text) return { ok: false, message: 'The clipboard has no text to paste.' };
 
   const [injection] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id, frameIds: [frameId || 0] },
+    target,
     func: insertTextIntoFocusedField,
     args: [text],
   });

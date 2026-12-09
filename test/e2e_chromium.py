@@ -835,6 +835,33 @@ async def main():
             await pg.click('#m3')
             r = await sw.evaluate('([t, f]) => forcePaste(t, f)', [tab, 0])
             check('empty clipboard -> clear message', r.get('ok') is False and 'clipboard' in r.get('message', ''), r)
+
+            # A box the page keeps selected but the user cannot see: the clipboard is never read
+            await pg.evaluate('t => navigator.clipboard.writeText(t)', 'clipboard secret')
+            hidden_boxes = {
+                'off-screen': 'position:absolute;left:-9999px;top:0',
+                'fully transparent': 'opacity:0',
+                'tiny (1x1 pixel)': 'width:1px;height:1px;padding:0;border:0',
+            }
+            for name, css in hidden_boxes.items():
+                await pg.evaluate('''(css) => { document.querySelector('#trap')?.remove();
+                    const h = Object.assign(document.createElement('input'), { id: 'trap' });
+                    h.style.cssText = css; document.body.prepend(h); h.focus(); }''', css)
+                seen = await sw.evaluate('''async ([t]) => {
+                    const create = chrome.offscreen.createDocument; let opened = 0;
+                    chrome.offscreen.createDocument = (...a) => { opened++; return create.apply(chrome.offscreen, a); };
+                    try { return { r: await forcePaste(t, 0), opened }; } finally { chrome.offscreen.createDocument = create; } }''', [tab])
+                value = await pg.evaluate('document.querySelector("#trap").value')
+                check(f'page keeps a box selected that is {name} -> clipboard not read, nothing pasted, "Click inside a text box first."',
+                      seen['opened'] == 0 and value == '' and 'text box' in seen['r'].get('message', ''), seen)
+            await pg.evaluate("document.querySelector('#trap').remove()")
+
+            # The page menu still works when a visible text box is selected (click in the box, right-click beside it)
+            await pg.evaluate('document.querySelector("#m3").value = ""')
+            await pg.evaluate('t => navigator.clipboard.writeText(t)', 'still works')
+            await pg.click('#m3')
+            await sw.evaluate('([t]) => onMenuClick({ menuItemId: "force-paste", frameId: 0, editable: false }, t)', [tab]); await asyncio.sleep(0.5)
+            check('page menu with a visible text box selected -> still pastes into it', await pg.evaluate('document.querySelector("#m3").value') == 'still works')
             await pg.close()
 
         if want(14):
