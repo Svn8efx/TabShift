@@ -31,7 +31,19 @@
   // -------------------------------------------------------------------------
   // 1. Events pages use to block copy / paste / selection / context menu
   // -------------------------------------------------------------------------
-  const swallow = (event) => event.stopImmediatePropagation();
+  let imagePasteInProgress = false;
+  const swallow = (event) => {
+    const hasImage = event.type === 'paste' && Array.from(event.clipboardData?.items || [])
+      .some((item) => item.kind === 'file' && /^image\//i.test(item.type));
+    if (hasImage) {
+      // Preserve the site's image-upload handler and any native input events
+      // immediately following this paste, without changing text-paste handling.
+      imagePasteInProgress = true;
+      setTimeout(() => { imagePasteInProgress = false; }, 0);
+      return;
+    }
+    event.stopImmediatePropagation();
+  };
   ['copy', 'cut', 'paste', 'beforecopy', 'beforecut', 'beforepaste', 'selectstart'].forEach((type) =>
     on(type, swallow)
   );
@@ -70,11 +82,11 @@
   ]);
 
   on('beforeinput', (event) => {
-    if (PASTE_INPUT_TYPES.has(event.inputType)) event.stopImmediatePropagation();
+    if (!imagePasteInProgress && PASTE_INPUT_TYPES.has(event.inputType)) event.stopImmediatePropagation();
   });
 
   on('input', (event) => {
-    if (!PASTE_INPUT_TYPES.has(event.inputType)) return;
+    if (imagePasteInProgress || !PASTE_INPUT_TYPES.has(event.inputType)) return;
     event.stopImmediatePropagation();
     event.target.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
   });

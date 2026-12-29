@@ -18,6 +18,11 @@
     'contextmenu', 'copy', 'cut', 'paste', 'beforecopy', 'beforecut', 'beforepaste', 'selectstart',
   ]);
 
+  // Image uploads often rely on the site cancelling the native paste and handling
+  // the clipboard file itself. Keep the original protection for text pastes.
+  const isImagePaste = (event) => event.type === 'paste' && Array.from(event.clipboardData?.items || [])
+    .some((item) => item.kind === 'file' && /^image\//i.test(item.type));
+
   // ---- keep the user's text selection ---------------------------------------
   // Anti-copy pages clear the selection with getSelection().removeAllRanges().
   // We ignore those calls while something is selected. Programmatic selection
@@ -64,7 +69,7 @@
     configurable: true,
     writable: true,
     value: function preventDefault() {
-      if (BLOCKED_TYPES.has(this.type)) return undefined;
+      if (BLOCKED_TYPES.has(this.type) && !isImagePaste(this)) return undefined;
       return nativePreventDefault.apply(this, arguments);
     },
   });
@@ -76,7 +81,7 @@
       enumerable: returnValue.enumerable,
       get: returnValue.get,
       set(value) {
-        if (BLOCKED_TYPES.has(this.type)) return;
+        if (BLOCKED_TYPES.has(this.type) && !isImagePaste(this)) return;
         returnValue.set.call(this, value);
       },
     });

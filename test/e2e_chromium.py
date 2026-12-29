@@ -1001,6 +1001,51 @@ async def main():
             await pg.close()
             await apply()
 
+        if want(15):
+            # ---------------------------------------------------------------- 15. Image paste with Mouse Controls
+            print('\n[15] Image paste with Mouse Controls')
+
+            async def image_paste(pg):
+                await pg.evaluate('''async () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = 2;
+                    canvas.getContext('2d').fillRect(0, 0, 2, 2);
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                    document.querySelector('#image-paste-test')?.remove();
+                    const box = document.createElement('textarea');
+                    box.id = 'image-paste-test';
+                    document.body.prepend(box);
+                    window.__imagePaste = { received: false, prevented: false };
+                    box.addEventListener('paste', (event) => {
+                        window.__imagePaste.received = Array.from(event.clipboardData.items)
+                            .some(item => item.kind === 'file' && item.type === 'image/png');
+                        event.preventDefault();
+                        window.__imagePaste.prevented = event.defaultPrevented;
+                    });
+                }''')
+                await pg.click('#image-paste-test')
+                await pg.keyboard.press('Control+V')
+                await asyncio.sleep(0.15)
+                return await pg.evaluate('window.__imagePaste')
+
+            await apply(mouseHosts=['localhost'])
+            pg = await fresh()
+            result = await image_paste(pg)
+            check('saved Mouse Controls: website receives and can handle the image paste',
+                  result['received'] and result['prevented'], result)
+            await pg.close()
+
+            await apply()
+            pg = await fresh()
+            result = await sw.evaluate('(id) => chrome.tabs.get(id).then(t => setSite("mouse", t, true, false))', await tab_id(BASE))
+            await asyncio.sleep(0.2)
+            pasted = await image_paste(pg)
+            check('Mouse Controls switched on without reload: website receives and can handle the image paste',
+                  result.get('live') and pasted['received'] and pasted['prevented'], pasted)
+            await pg.close()
+            await apply()
+
         if want(13):
             # ---------------------------------------------------------------- 13. errors + Chrome's own view
             print('\n[13] Errors and how Chrome sees the extension')
