@@ -137,6 +137,14 @@ h1 {
   letter-spacing: -0.01em;
 }
 
+.title-tab {
+  color: var(--accent);
+}
+
+:root[data-theme="mono"] .title-shift {
+  color: var(--knob-on);
+}
+
 .tagline {
   margin: 1px 0 0;
   color: var(--soft);
